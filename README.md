@@ -1,0 +1,136 @@
+# my-harness
+
+Coding Harness local para terminal em **Bun + TypeScript**, inspirado em ferramentas como Claude Code, OpenAI Codex e Gemini CLI. Possui **Agent Runtime próprio** (sem frameworks externos de agentes), interface CLI interativa/one-shot com streaming, ferramentas locais completas, controle de permissões e arquitetura desacoplada de provedor de LLM.
+
+---
+
+## Instalação Rápida (CLI Global)
+
+Para instalar o Harness como um comando global no seu terminal (`harness`), utilize um dos scripts de instalação:
+
+- **Linux / macOS:**
+  ```bash
+  ./install.sh
+  ```
+- **Windows (PowerShell):
+  ```powershell
+  Set-ExecutionPolicy Bypass -Scope Process -Force
+  ./install.ps1
+  ```
+
+Após a instalação, você poderá rodar o harness de qualquer lugar do terminal apenas digitando:
+```bash
+harness
+```
+*(ou `harness -- "sua instrução"`, `harness -c`, etc.)*
+
+---
+
+1. **Bun** (`>= 1.3`) e **Git** instalados.
+2. Uma chave da **Gemini Developer API** gerada no [Google AI Studio](https://aistudio.google.com/apikey).
+3. Instale as dependências:
+   ```bash
+   bun install
+   ```
+4. Configure o arquivo `.env` na raiz (baseado em [.env.example](file:///Users/ericmotta/projetos/my-harness/.env.example)):
+   ```env
+   HARNESS_PROVIDER=gemini
+   GEMINI_API_KEY=sua_chave_do_ai_studio
+   HARNESS_MODEL=gemini-3.5-flash-lite
+   HARNESS_REASONING=auto
+   ```
+   > **Segurança:** `GEMINI_API_KEY` é lida **exclusivamente** de variável de ambiente e nunca é gravada em `config.json`, sessões ou logs.
+
+Você também pode definir preferências globais (exceto chaves de API) em `~/.harness/config.json`:
+```json
+{
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "reasoningEffort": "auto",
+  "contextWindowTokens": 1000000,
+  "commandTimeoutMs": 30000,
+  "maxIterations": 25
+}
+```
+
+---
+
+## Como usar
+
+### Modos de execução
+
+```bash
+# Modo interativo (REPL estilo Claude Code)
+bun run start
+
+# Modo one-shot (executa uma instrução e encerra)
+bun run start -- "explique a arquitetura deste repositório"
+
+# Retomar a última sessão do repositório atual
+bun run start -- --continue
+
+# Retomar uma sessão específica pelo ID
+bun run start -- --resume ses_...
+
+# Sobrescrever modelo e nível de reasoning na inicialização
+bun run start -- --model gemini-3.5-flash-lite --reasoning high
+
+# Modo não interativo (bloqueia automaticamente comandos destrutivos/git push)
+bun run start -- --non-interactive "rode os testes e corrija falhas"
+```
+
+### Flags disponíveis (`--help`)
+
+| Flag | Descrição |
+|---|---|
+| `--continue`, `-c` | Retoma a sessão mais recente do repositório atual |
+| `--resume <id>` | Retoma uma sessão específica pelo ID |
+| `--provider <name>` | Seleciona o adapter de LLM (padrão: `gemini`) |
+| `--model <id>` | Sobrescreve o modelo configurado |
+| `--reasoning <level>` | Define o nível de raciocínio (`off \| low \| medium \| high \| auto`) |
+| `--non-interactive` | Recusa automaticamente operações sensíveis sem prompt |
+| `--help`, `-h` | Exibe a ajuda |
+
+---
+
+## Comandos dentro do REPL (Slash Commands)
+
+| Comando | O que faz |
+|---|---|
+| `/model` | Abre o **menu interativo (select)** para escolher o modelo em tempo de execução ou digitar um ID customizado |
+| `/model <id>` | Troca diretamente para o modelo informado sem perder o histórico da sessão |
+| `/reasoning` | Abre o **menu interativo (select)** para escolher o nível (`off`, `low`, `medium`, `high`, `auto`) |
+| `/reasoning <nível>` | Altera diretamente o nível de *reasoning* para os próximos turnos |
+| `/plan` | Exibe o plano de tarefas atual criado pelo agente |
+| `/status` | Mostra sessão ativa, repositório, modelo, reasoning e uso de tokens (% da janela) |
+| `/sessions` | Lista as sessões salvas para o repositório atual |
+| `/clear` | Limpa as mensagens da conversa na sessão atual |
+| `/help` | Lista todos os comandos disponíveis |
+| `/exit` | Encerra o REPL |
+
+> Durante uma geração ou comando longo, pressione `Ctrl+C` para interromper o turno atual sem corromper a sessão salva.
+
+---
+
+## O que o agente consegue fazer
+
+### Ferramentas disponíveis
+- **Exploração e busca:** `readFile` (com intervalo de linhas), `listDirectory`, `searchText` (regex/texto), `findFiles` (`glob`), respeitando `.gitignore`.
+- **Edição com diff colorido:** `writeFile`, `editFile` (substituição exata), `applyPatch` (*unified diff*), exibindo o diff colorido no terminal (respeita `NO_COLOR=1`).
+- **Terminal e validações:** `runCommand` (executa testes, lint, build e scripts no diretório do repositório com timeout e truncamento > 16 KB).
+- **Git:** `gitTool` (`status`, `diff`, `log`, `branch`, `add`, `commit` e operações remotas/destrutivas protegidas).
+- **Planejamento:** `updatePlan` para quebrar tarefas complexas em etapas (`pending`, `in_progress`, `completed`, `failed`).
+
+### Segurança, Permissões e Auditoria
+- **Autonomia segura:** leitura, busca, edição dentro do repositório, testes locais e consultas Git rodam sem interromper o fluxo.
+- **Confirmação obrigatória:** comandos destrutivos (`rm -rf`, `git reset --hard`, `git clean -f`, subshells suspeitas, comandos encadeados com `&&`/`;`), `git push` e acessos fora do repositório exigem aprovação explícita (`y/N`) — e são bloqueados automaticamente em `--non-interactive`.
+- **Sessões e logs globais:** salvos em `~/.harness/sessions/` e `~/.harness/logs/` indexados por repositório, com redação automática de chaves de API e tokens.
+
+### Arquitetura e Testes
+- **Provedores plugáveis:** `src/llm/providerRegistry.ts` permite registrar novos adapters (`LlmProvider`) além do Gemini (`src/llm/gemini/`).
+- **Rodar verificações:**
+  ```bash
+  bun test
+  bun test --coverage
+  bun run typecheck
+  ```

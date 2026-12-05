@@ -1,0 +1,226 @@
+import type { ReasoningEffort, Session } from "../core/types.ts";
+import type { SessionStore } from "../runtime/contracts.ts";
+import { listRepoSessions } from "../runtime/sessionManager.ts";
+
+const REASONING_LEVELS: readonly ReasoningEffort[] = ["off", "low", "medium", "high", "auto"];
+const VALID_REASONING = new Set<ReasoningEffort>(REASONING_LEVELS);
+
+const DEFAULT_MODEL_CHOICES: readonly string[] = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3-flash-preview",
+  "gemini-3.5-pro",
+];
+
+export interface SlashCommandInfo {
+  readonly name: string;
+  readonly usage: string;
+  readonly description: string;
+}
+
+export const SLASH_COMMANDS: readonly SlashCommandInfo[] = [
+  { name: "/help", usage: "/help", description: "Show available commands" },
+  { name: "/model", usage: "/model [id]", description: "Switch LLM model (select if omitted)" },
+  { name: "/reasoning", usage: "/reasoning [level]", description: "Set reasoning (off|low|medium|high|auto)" },
+  { name: "/plan", usage: "/plan", description: "Show active task plan" },
+  { name: "/status", usage: "/status", description: "Show model, reasoning, tokens, and session info" },
+  { name: "/sessions", usage: "/sessions", description: "List saved sessions for this repository" },
+  { name: "/clear", usage: "/clear", description: "Clear conversation messages in current session" },
+  { name: "/exit", usage: "/exit", description: "Exit REPL" },
+];
+
+export function filterSlashCommands(prefix: string): readonly SlashCommandInfo[] {
+  const trimmed = prefix.trimStart();
+  if (!trimmed.startsWith("/")) return [];
+  const token = trimmed.split(/\s+/)[0] ?? "/";
+  return SLASH_COMMANDS.filter((item) => item.name.startsWith(token));
+}
+
+export interface SlashCommandContext {
+  readonly session: Session;
+  readonly contextWindowTokens: number;
+  readonly sessionStore: SessionStore;
+  readonly stdout: NodeJS.WriteStream;
+  readonly ask?: (question: string) => Promise<string>;
+  readonly modelChoices?: readonly string[];
+}
+
+export interface SlashCommandResult {
+  readonly handled: boolean;
+  readonly exit?: boolean;
+  readonly session: Session;
+}
+
+async function selectFromList(
+  title: string,
+  options: readonly string[],
+  current: string,
+  stdout: NodeJS.WriteStream,
+  ask: (question: string) => Promise<string>,
+  allowCustom: boolean,
+): Promise<string | null> {
+  stdout.write(`\n${title} (current: ${current}):\n`);
+  options.forEach((opt, idx) => {
+    const marker = opt === current ? " (current)" : "";
+    stdout.write(`  ${idx + 1}. ${opt}${marker}\n`);
+  });
+  if (allowCustom) {
+    stdout.write(`  ${options.length + 1}. Custom ID...\n`);
+  }
+
+  const maxChoice = allowCustom ? options.length + 1 : options.length;
+  const answer = (await ask(`Choose [1-${maxChoice}] (Enter to cancel): `)).trim();
+  if (answer.length === 0) {
+    stdout.write("Cancelled.\n");
+    return null;
+  }
+
+  if (/^\d+$/.test(answer)) {
+    const index = Number.parseInt(answer, 10) - 1;
+    if (index >= 0 && index < options.length) {
+      return options[index] ?? null;
+    }
+    if (allowCustom && index === options.length) {
+      const custom = (await ask("Enter model ID: ")).trim();
+      return custom.length > 0 ? custom : null;
+    }
+    stdout.write("Invalid selection.\n");
+    return null;
+  }
+
+  return allowCustom ? answer : null;
+}
+
+export async function handleSlashCommand(
+  input: string,
+  ctx: SlashCommandContext,
+): Promise<SlashCommandResult> {
+  const trimmed = input.trim();
+  if (!trimmed.startsWith("/")) {
+    return { handled: false, session: ctx.session };
+  }
+
+  const [cmd, ...rest] = trimmed.split(/\s+/);
+  const arg = rest.join(" ").trim();
+
+  if (cmd === "/exit" || cmd === "/quit") {
+    return { handled: true, exit: true, session: ctx.session };
+  }
+
+  if (cmd === "/help" || trimmed === "/") {
+    ctx.stdout.write("\nAvailable commands:\n");
+    for (const item of SLASH_COMMANDS) {
+      ctx.stdout.write(`  ${item.usage.padEnd(22)} ${item.description}\n`);
+    }
+    ctx.stdout.write("\n");
+    return { handled: true, session: ctx.session };
+  }
+
+  if (cmd === "/clear") {
+    const cleared: Session = { ...ctx.session, messages: [] };
+    await ctx.sessionStore.save(cleared);
+    ctx.stdout.write("Session conversation cleared.\n");
+    return { handled: true, session: cleared };
+  }
+
+  if (cmd === "/plan") {
+    if (!ctx.session.plan || ctx.session.plan.items.length === 0) {
+      ctx.stdout.write("No active task plan.\n");
+      return { handled: true, session: ctx.session };
+    }
+    for (const item of ctx.session.plan.items) {
+      ctx.stdout.write(`  [${item.status}] ${item.id}. ${item.title}\n`);
+    }
+    return { handled: true, session: ctx.session };
+  }
+
+  if (cmd === "/sessions") {
+    const list = await listRepoSessions(ctx.session.repoRoot, ctx.sessionStore);
+    if (list.length === 0) {
+      ctx.stdout.write("No saved sessions for this repository.\n");
+      return { handled: true, session: ctx.session };
+    }
+    for (const item of list) {
+      ctx.stdout.write(`  ${item.id}  (${item.model}, ${item.messageCount} msgs, ${item.updatedAt})\n`);
+    }
+    return { handled: true, session: ctx.session };
+  }
+
+  if (cmd === "/status") {
+    const pct = ctx.contextWindowTokens > 0
+      ? ((ctx.session.tokenUsage.lastPromptTokens / ctx.contextWindowTokens) * 100).toFixed(1)
+      : "0.0";
+    ctx.stdout.write(
+      [
+        `Session:   ${ctx.session.id}`,
+        `Repo:      ${ctx.session.repoRoot}`,
+        `Model:     ${ctx.session.model}`,
+        `Reasoning: ${ctx.session.reasoningEffort}`,
+        `Tokens:    ${ctx.session.tokenUsage.totalTokens} total (last prompt: ${ctx.session.tokenUsage.lastPromptTokens} / ${ctx.contextWindowTokens}, ${pct}%)`,
+        "",
+      ].join("\n"),
+    );
+    return { handled: true, session: ctx.session };
+  }
+
+  if (cmd === "/model") {
+    let selectedModel = arg;
+    if (selectedModel.length === 0) {
+      if (!ctx.ask) {
+        ctx.stdout.write(`Current model: ${ctx.session.model}\n`);
+        return { handled: true, session: ctx.session };
+      }
+      const baseChoices = ctx.modelChoices ?? DEFAULT_MODEL_CHOICES;
+      const choices = baseChoices.includes(ctx.session.model)
+        ? baseChoices
+        : [ctx.session.model, ...baseChoices];
+      const picked = await selectFromList(
+        "Select model",
+        choices,
+        ctx.session.model,
+        ctx.stdout,
+        ctx.ask,
+        true,
+      );
+      if (!picked) {
+        return { handled: true, session: ctx.session };
+      }
+      selectedModel = picked;
+    }
+
+    const updated: Session = { ...ctx.session, model: selectedModel };
+    await ctx.sessionStore.save(updated);
+    ctx.stdout.write(`Model switched to: ${selectedModel}\n`);
+    return { handled: true, session: updated };
+  }
+
+  if (cmd === "/reasoning") {
+    let selectedLevel = arg;
+    if (selectedLevel.length === 0 && ctx.ask) {
+      const picked = await selectFromList(
+        "Select reasoning level",
+        REASONING_LEVELS,
+        ctx.session.reasoningEffort,
+        ctx.stdout,
+        ctx.ask,
+        false,
+      );
+      if (!picked) {
+        return { handled: true, session: ctx.session };
+      }
+      selectedLevel = picked;
+    }
+
+    if (!VALID_REASONING.has(selectedLevel as ReasoningEffort)) {
+      ctx.stdout.write("Usage: /reasoning <off|low|medium|high|auto>\n");
+      return { handled: true, session: ctx.session };
+    }
+    const updated: Session = { ...ctx.session, reasoningEffort: selectedLevel as ReasoningEffort };
+    await ctx.sessionStore.save(updated);
+    ctx.stdout.write(`Reasoning set to: ${selectedLevel}\n`);
+    return { handled: true, session: updated };
+  }
+
+  ctx.stdout.write(`Unknown command: ${cmd}. Type /help for available commands.\n`);
+  return { handled: true, session: ctx.session };
+}

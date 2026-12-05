@@ -1,0 +1,127 @@
+import { describe, expect, it } from "bun:test";
+import { Writable } from "node:stream";
+import { filterSlashCommands, handleSlashCommand } from "../../../src/cli/slashCommands.ts";
+import type { Session } from "../../../src/core/types.ts";
+import { FakeSessionStore } from "../../fakes/index.ts";
+
+function makeMemoryStdout(): { stream: NodeJS.WriteStream; getText: () => string } {
+  const chunks: string[] = [];
+  const stream = new Writable({
+    write(chunk, _enc, cb) {
+      chunks.push(String(chunk));
+      cb();
+    },
+  }) as unknown as NodeJS.WriteStream;
+  return { stream, getText: () => chunks.join("") };
+}
+
+function makeSession(): Session {
+  return {
+    id: "ses_1",
+    repoRoot: "/tmp/repo",
+    model: "gemini-2.5-flash",
+    reasoningEffort: "auto",
+    messages: [{ id: "m1", role: "user", content: "hi", createdAt: "2026-12-05T20:00:00Z" }],
+    plan: { items: [{ id: "1", title: "Step 1", status: "completed" }] },
+    tokenUsage: { promptTokens: 100, completionTokens: 50, totalTokens: 150, lastPromptTokens: 100 },
+    updatedAt: "2026-12-05T20:00:00Z",
+  };
+}
+
+describe("slashCommands", () => {
+  it("handles /help, /status, /plan, /sessions, /model, /reasoning, /clear, /exit", async () => {
+    const store = new FakeSessionStore();
+    let session = makeSession();
+    await store.save(session);
+
+    const out = makeMemoryStdout();
+    const ctx = () => ({ session, contextWindowTokens: 1000, sessionStore: store, stdout: out.stream });
+
+    expect((await handleSlashCommand("normal text", ctx())).handled).toBe(false);
+    expect((await handleSlashCommand("/help", ctx())).handled).toBe(true);
+    expect(out.getText()).toContain("/reasoning");
+
+    await handleSlashCommand("/status", ctx());
+    expect(out.getText()).toContain("10.0%");
+
+    await handleSlashCommand("/plan", ctx());
+    expect(out.getText()).toContain("Step 1");
+
+    await handleSlashCommand("/sessions", ctx());
+    expect(out.getText()).toContain("ses_1");
+
+    session = (await handleSlashCommand("/model gemini-3-flash-preview", ctx())).session;
+    expect(session.model).toBe("gemini-3-flash-preview");
+
+    session = (await handleSlashCommand("/reasoning high", ctx())).session;
+    expect(session.reasoningEffort).toBe("high");
+
+    session = (await handleSlashCommand("/clear", ctx())).session;
+    expect(session.messages.length).toBe(0);
+
+    const exitRes = await handleSlashCommand("/exit", ctx());
+    expect(exitRes.exit).toBe(true);
+  });
+
+  it("supports interactive select mode for /model and /reasoning", async () => {
+    const store = new FakeSessionStore();
+    let session = makeSession();
+    const out = makeMemoryStdout();
+
+    // Select model #2 from list
+    session = (
+      await handleSlashCommand("/model", {
+        session,
+        contextWindowTokens: 1000,
+        sessionStore: store,
+        stdout: out.stream,
+        modelChoices: ["gemini-2.5-flash", "gemini-3.5-flash-lite"],
+        ask: async () => "2",
+      })
+    ).session;
+    expect(session.model).toBe("gemini-3.5-flash-lite");
+
+    // Select custom model option (#3 -> enter custom ID)
+    const answers = ["3", "gemini-custom-test"];
+    session = (
+      await handleSlashCommand("/model", {
+        session,
+        contextWindowTokens: 1000,
+        sessionStore: store,
+        stdout: out.stream,
+        modelChoices: ["gemini-2.5-flash", "gemini-3.5-flash-lite"],
+        ask: async () => answers.shift() ?? "",
+      })
+    ).session;
+    expect(session.model).toBe("gemini-custom-test");
+
+    // Select reasoning #4 ("high")
+    session = (
+      await handleSlashCommand("/reasoning", {
+        session,
+        contextWindowTokens: 1000,
+        sessionStore: store,
+        stdout: out.stream,
+        ask: async () => "4",
+      })
+    ).session;
+    expect(session.reasoningEffort).toBe("high");
+  });
+
+  it("filters slash commands live when typing /", async () => {
+    expect(filterSlashCommands("/").length).toBeGreaterThanOrEqual(8);
+    expect(filterSlashCommands("/m").map((c) => c.name)).toEqual(["/model"]);
+    expect(filterSlashCommands("/re").map((c) => c.name)).toEqual(["/reasoning"]);
+    expect(filterSlashCommands("hello")).toEqual([]);
+
+    const out = makeMemoryStdout();
+    const res = await handleSlashCommand("/", {
+      session: makeSession(),
+      contextWindowTokens: 1000,
+      sessionStore: new FakeSessionStore(),
+      stdout: out.stream,
+    });
+    expect(res.handled).toBe(true);
+    expect(out.getText()).toContain("/model");
+  });
+});
