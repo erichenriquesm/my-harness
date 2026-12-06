@@ -30,6 +30,7 @@ export interface LoadConfigOptions {
 interface RawUserConfig {
   readonly provider?: string;
   readonly model?: string;
+  readonly apiKey?: string;
   readonly reasoningEffort?: ReasoningEffort;
   readonly permissionMode?: PermissionMode;
   readonly contextWindowTokens?: number;
@@ -67,6 +68,7 @@ async function readUserConfigFile(configPath: string): Promise<RawUserConfig> {
     return {
       provider: typeof record.provider === "string" ? record.provider.trim().toLowerCase() : undefined,
       model: typeof record.model === "string" ? record.model.trim() : undefined,
+      apiKey: typeof record.apiKey === "string" ? record.apiKey.trim() : undefined,
       reasoningEffort: parseReasoningEffort(record.reasoningEffort),
       permissionMode: parsePermissionMode(record.permissionMode),
       contextWindowTokens: parsePositiveInt(record.contextWindowTokens),
@@ -76,6 +78,51 @@ async function readUserConfigFile(configPath: string): Promise<RawUserConfig> {
   } catch {
     return {};
   }
+}
+
+export interface UserConfigUpdates {
+  readonly provider?: string;
+  readonly model?: string;
+  readonly apiKey?: string;
+  readonly reasoningEffort?: ReasoningEffort;
+  readonly permissionMode?: PermissionMode;
+}
+
+export async function readUserConfig(harnessHomeDir?: string): Promise<RawUserConfig> {
+  const dir = harnessHomeDir ?? path.join(os.homedir(), ".harness");
+  return readUserConfigFile(path.join(dir, "config.json"));
+}
+
+export async function saveUserConfig(
+  updates: UserConfigUpdates,
+  harnessHomeDir?: string,
+): Promise<string> {
+  const dir = harnessHomeDir ?? path.join(os.homedir(), ".harness");
+  await fs.mkdir(dir, { recursive: true });
+  const configPath = path.join(dir, "config.json");
+
+  let existing: Record<string, unknown> = {};
+  try {
+    const raw = await fs.readFile(configPath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      existing = { ...(parsed as Record<string, unknown>) };
+    }
+  } catch {
+    // Start with empty config if missing or invalid
+  }
+
+  if (updates.provider !== undefined) existing.provider = updates.provider.trim().toLowerCase();
+  if (updates.model !== undefined) existing.model = updates.model.trim();
+  if (updates.apiKey !== undefined) existing.apiKey = updates.apiKey.trim();
+  if (updates.reasoningEffort !== undefined) existing.reasoningEffort = updates.reasoningEffort;
+  if (updates.permissionMode !== undefined) existing.permissionMode = updates.permissionMode;
+
+  await fs.writeFile(configPath, `${JSON.stringify(existing, null, 2)}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  return configPath;
 }
 
 export async function loadConfig(options: LoadConfigOptions = {}): Promise<HarnessConfig> {
@@ -90,11 +137,11 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<Harne
     "gemini";
 
   const apiKeyEnvName = PROVIDER_API_KEY_ENV.get(provider) ?? `${provider.toUpperCase()}_API_KEY`;
-  const apiKey = env[apiKeyEnvName]?.trim() ?? "";
+  const apiKey = env[apiKeyEnvName]?.trim() || userConfig.apiKey || "";
   if (apiKey.length === 0) {
     throw new MissingConfigError(
       "MISSING_API_KEY",
-      `${apiKeyEnvName} environment variable is required for provider "${provider}".`,
+      `${apiKeyEnvName} environment variable or apiKey in ~/.harness/config.json is required for provider "${provider}".`,
     );
   }
 

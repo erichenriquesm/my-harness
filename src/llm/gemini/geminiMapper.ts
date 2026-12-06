@@ -181,7 +181,7 @@ export function classifyGeminiError(error: unknown): Error {
     return new HarnessError("LLM_QUOTA_EXCEEDED", message);
   }
 
-  if (status === 429 || /RESOURCE_EXHAUSTED|429/i.test(message)) {
+  if (status === 429 || /RESOURCE_EXHAUSTED|429|exceeded your current quota|quota/i.test(message)) {
     return new LlmQuotaExceededError(message);
   }
 

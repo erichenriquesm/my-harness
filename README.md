@@ -12,17 +12,28 @@ Para instalar o Harness como um comando global no seu terminal (`harness`), util
   ```bash
   ./install.sh
   ```
-- **Windows (PowerShell):
+- **Windows (PowerShell):**
   ```powershell
   Set-ExecutionPolicy Bypass -Scope Process -Force
   ./install.ps1
   ```
 
+Durante a instalação, o script pergunta seu **provedor**, **modelo padrão** e **API Key** e salva em `~/.harness/config.json` (com permissão `0600`), permitindo rodar `harness` em qualquer diretório sem precisar exportar variáveis de ambiente a cada terminal.
+
+Para alterar essas configurações depois via CLI:
+```bash
+# Modo interativo
+harness config
+
+# Ou diretamente por flags
+harness config --provider gemini --model gemini-2.5-flash --api-key "sua_chave"
+```
+
 Após a instalação, você poderá rodar o harness de qualquer lugar do terminal apenas digitando:
 ```bash
 harness
 ```
-*(ou `harness -- "sua instrução"`, `harness -c`, etc.)*
+*(ou `harness "sua instrução"`, `harness -c`, `harness --permission-mode autonomous`, etc.)*
 
 ---
 
@@ -58,14 +69,16 @@ HARNESS_PROVIDER=anthropic ANTHROPIC_API_KEY="sk-ant-..." HARNESS_MODEL="claude-
 HARNESS_PROVIDER=openai OPENAI_API_KEY="sk-..." HARNESS_MODEL="gpt-4.1" bun run start
 ```
 
-> **Segurança:** as chaves de API (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) são lidas **exclusivamente** de variáveis de ambiente e nunca são gravadas em `config.json`, sessões ou logs.
+> **Prioridade e Segurança:** variáveis de ambiente (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) têm prioridade sobre `~/.harness/config.json`. As chaves nunca são gravadas em arquivos de sessão nem em logs de auditoria (onde são automaticamente redigidas).
 
-Você também pode definir preferências globais (exceto chaves de API) em `~/.harness/config.json`:
+Você também pode definir preferências globais diretamente em `~/.harness/config.json` (ou via `harness config`):
 ```json
 {
   "provider": "gemini",
   "model": "gemini-3.5-flash-lite",
+  "apiKey": "opcional_se_nao_usar_env_var",
   "reasoningEffort": "auto",
+  "permissionMode": "ask",
   "contextWindowTokens": 1000000,
   "commandTimeoutMs": 30000,
   "maxIterations": 25

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { loadConfig } from "../../../src/config/loadConfig.ts";
+import { loadConfig, saveUserConfig } from "../../../src/config/loadConfig.ts";
+import { runCli } from "../../../src/main.ts";
 import { MissingConfigError } from "../../../src/core/errors.ts";
 import type { Session } from "../../../src/core/types.ts";
 import { openOrCreateSession } from "../../../src/runtime/sessionManager.ts";
@@ -42,6 +43,23 @@ describe("TI-03 / TI-04: loadConfig, JsonSessionStore, and JsonlAuditLogger", ()
     expect(cfg.apiKey).toBe("AIzaFakeSecretKeyValue1234567890");
     expect(cfg.model).toBe("gemini-2.5-flash");
     expect(cfg.reasoningEffort).toBe("auto");
+
+    // Global config fallback & `harness config` CLI
+    const home2 = await makeTempDir();
+    const exitCode = await runCli(
+      ["config", "--provider", "gemini", "--model", "gemini-2.5-flash", "--api-key", "AIzaSavedInConfig"],
+      { env: { HARNESS_HOME: home2 } },
+    );
+    expect(exitCode).toBe(0);
+    const cfgFromFile = await loadConfig({ env: {}, harnessHomeDir: home2 });
+    expect(cfgFromFile.provider).toBe("gemini");
+    expect(cfgFromFile.model).toBe("gemini-2.5-flash");
+    expect(cfgFromFile.apiKey).toBe("AIzaSavedInConfig");
+
+    await saveUserConfig({ model: "gemini-3.5-flash-lite" }, home2);
+    const updatedCfg = await loadConfig({ env: {}, harnessHomeDir: home2 });
+    expect(updatedCfg.model).toBe("gemini-3.5-flash-lite");
+    expect(updatedCfg.apiKey).toBe("AIzaSavedInConfig");
   });
 
   it("TI-03: saves atomically, isolates by repoRoot, resolves same git root from subdirs, and resumes --continue", async () => {

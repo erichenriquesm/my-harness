@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 import crypto from "node:crypto";
+import readlinePromises from "node:readline/promises";
 import { runOneShot } from "./cli/oneShotRunner.ts";
 import { runRepl } from "./cli/replRunner.ts";
 import { TerminalApprovalPrompter } from "./cli/terminalApprovalPrompter.ts";
 import { TerminalRenderer } from "./cli/terminalRenderer.ts";
-import { loadConfig } from "./config/loadConfig.ts";
+import { loadConfig, readUserConfig, saveUserConfig } from "./config/loadConfig.ts";
+import type { PermissionMode, ReasoningEffort } from "./core/types.ts";
 import { createLlmProvider } from "./llm/providerRegistry.ts";
 import type { Clock, IdGenerator, LlmProvider } from "./runtime/contracts.ts";
 import { SerializedApprovalPrompter } from "./runtime/serializedApprovalPrompter.ts";
@@ -28,10 +30,12 @@ import { UpdatePlanTool } from "./tools/updatePlan.ts";
 import { WriteFileTool } from "./tools/writeFile.ts";
 
 interface ParsedArgs {
+  readonly subcommand?: "config";
   readonly continueLatest: boolean;
   readonly resumeSessionId?: string;
   readonly providerOverride?: string;
   readonly modelOverride?: string;
+  readonly apiKeyOverride?: string;
   readonly reasoningOverride?: string;
   readonly permissionModeOverride?: string;
   readonly nonInteractive: boolean;
@@ -40,10 +44,12 @@ interface ParsedArgs {
 }
 
 function parseCliArgs(argv: readonly string[]): ParsedArgs {
+  let subcommand: "config" | undefined;
   let continueLatest = false;
   let resumeSessionId: string | undefined;
   let providerOverride: string | undefined;
   let modelOverride: string | undefined;
+  let apiKeyOverride: string | undefined;
   let reasoningOverride: string | undefined;
   let permissionModeOverride: string | undefined;
   let nonInteractive = false;
@@ -52,6 +58,10 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? "";
+    if (i === 0 && arg === "config") {
+      subcommand = "config";
+      continue;
+    }
     if (arg === "--continue" || arg === "-c") {
       continueLatest = true;
       continue;
@@ -76,6 +86,10 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       modelOverride = argv[++i];
       continue;
     }
+    if (arg === "--api-key" && argv[i + 1]) {
+      apiKeyOverride = argv[++i];
+      continue;
+    }
     if (arg === "--reasoning" && argv[i + 1]) {
       reasoningOverride = argv[++i];
       continue;
@@ -88,10 +102,12 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
   }
 
   return {
+    subcommand,
     continueLatest,
     resumeSessionId,
     providerOverride,
     modelOverride,
+    apiKeyOverride,
     reasoningOverride,
     permissionModeOverride,
     nonInteractive,
@@ -129,16 +145,18 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
     process.stdout.write(
       [
         "Usage: harness [options] [prompt]",
+        "       harness config [--provider <name>] [--model <id>] [--api-key <key>] [--reasoning <level>] [--permission-mode <mode>]",
         "",
         "Options:",
-        "  --continue, -c       Resume latest session for current repository",
-        "  --resume <id>        Resume specific session by ID",
-        "  --provider <name>    LLM provider adapter (default: gemini)",
-        "  --model <id>         Override configured model ID",
+        "  --continue, -c             Resume latest session for current repository",
+        "  --resume <id>              Resume specific session by ID",
+        "  --provider <name>          LLM provider adapter (gemini | anthropic | openai)",
+        "  --model <id>               Override configured model ID",
+        "  --api-key <key>            Save API key (used with `harness config`)",
         "  --reasoning <level>        Set reasoning (off | low | medium | high | auto)",
         "  --permission-mode <mode>   Set permission mode (ask | auto-edit | autonomous)",
         "  --non-interactive          Auto-deny sensitive commands without prompting",
-        "  --help, -h           Show help",
+        "  --help, -h                 Show help",
         "",
       ].join("\n"),
     );
@@ -146,6 +164,75 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
   }
 
   const env = overrides.env ?? process.env;
+  if (args.subcommand === "config") {
+    const hasFlags =
+      args.providerOverride !== undefined ||
+      args.modelOverride !== undefined ||
+      args.apiKeyOverride !== undefined ||
+      args.reasoningOverride !== undefined ||
+      args.permissionModeOverride !== undefined;
+
+    if (hasFlags) {
+      const configPath = await saveUserConfig(
+        {
+          provider: args.providerOverride,
+          model: args.modelOverride,
+          apiKey: args.apiKeyOverride,
+          reasoningEffort: args.reasoningOverride as ReasoningEffort | undefined,
+          permissionMode: args.permissionModeOverride as PermissionMode | undefined,
+        },
+        env.HARNESS_HOME,
+      );
+      process.stdout.write(`Saved global config to ${configPath}\n`);
+      return 0;
+    }
+
+    const current = await readUserConfig(env.HARNESS_HOME);
+    const maskedKey = current.apiKey
+      ? `${current.apiKey.slice(0, 4)}...${current.apiKey.slice(-4)}`
+      : "(not set)";
+
+    if (!process.stdin.isTTY) {
+      process.stdout.write(
+        `provider: ${current.provider ?? "gemini"}\nmodel: ${current.model ?? "(not set)"}\napiKey: ${maskedKey}\n`,
+      );
+      return 0;
+    }
+
+    const rl = readlinePromises.createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      const providerInput = (
+        await rl.question(`Provider [gemini/anthropic/openai] (${current.provider ?? "gemini"}): `)
+      ).trim();
+      const provider = providerInput || current.provider || "gemini";
+      const defaultModel =
+        provider === "anthropic" || provider === "claude"
+          ? "claude-sonnet-4-20250514"
+          : provider === "openai" || provider === "gpt"
+            ? "gpt-4o"
+            : "gemini-2.5-flash";
+      const modelInput = (
+        await rl.question(`Model (${current.model ?? defaultModel}): `)
+      ).trim();
+      const model = modelInput || current.model || defaultModel;
+      const apiKeyInput = (
+        await rl.question(`API Key (${maskedKey}, Enter to keep): `)
+      ).trim();
+      const configPath = await saveUserConfig(
+        {
+          provider,
+          model,
+          ...(apiKeyInput ? { apiKey: apiKeyInput } : {}),
+        },
+        env.HARNESS_HOME,
+      );
+      process.stdout.write(`Saved global config to ${configPath}\n`);
+      return 0;
+    } finally {
+      rl.close();
+    }
+  }
+
   const config = await loadConfig({
     env,
     harnessHomeDir: env.HARNESS_HOME,

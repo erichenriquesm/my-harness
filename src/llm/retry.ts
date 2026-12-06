@@ -4,6 +4,7 @@ export interface RetryOptions {
   readonly baseMs: number;
   readonly capMs: number;
   readonly maxAttempts: number;
+  readonly maxRetryDelayMs?: number;
   readonly random?: () => number;
 }
 
@@ -11,7 +12,17 @@ const DEFAULT_OPTIONS: RetryOptions = {
   baseMs: 500,
   capMs: 8000,
   maxAttempts: 3,
+  maxRetryDelayMs: 65_000,
 };
+
+export function extractRetryAfterMs(error: Error): number | undefined {
+  const match = /retry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|s)\b/i.exec(error.message);
+  if (!match) return undefined;
+  const value = Number.parseFloat(match[1]!);
+  if (!Number.isFinite(value) || value <= 0) return undefined;
+  const unit = match[2]!.toLowerCase();
+  return unit === "ms" ? Math.ceil(value) : Math.ceil(value * 1000);
+}
 
 function computeFullJitterDelay(attempt: number, baseMs: number, capMs: number, random: () => number): number {
   const maxDelay = Math.min(capMs, baseMs * 2 ** attempt);
@@ -61,7 +72,12 @@ export async function withExponentialBackoff<T>(
         throw classified;
       }
 
-      const delay = computeFullJitterDelay(attempt, cfg.baseMs, cfg.capMs, rand);
+      const hintedDelay = extractRetryAfterMs(classified);
+      const maxDelay = cfg.maxRetryDelayMs ?? 65_000;
+      const delay =
+        hintedDelay !== undefined
+          ? Math.min(maxDelay, hintedDelay + 250)
+          : computeFullJitterDelay(attempt, cfg.baseMs, cfg.capMs, rand);
       await waitWithSignal(delay, signal);
     }
   }

@@ -42,27 +42,35 @@ export class GeminiLlmProvider implements LlmProvider {
     const functionDeclarations = mapToolDefinitions(input.tools);
     const thinkingConfig = buildThinkingConfig(input.model, input.reasoningEffort, input.includeThoughts);
 
-    const timeoutController = new AbortController();
-    const timer = setTimeout(() => timeoutController.abort(new Error("Gemini request timed out")), this.timeoutMs);
-    const onExternalAbort = () => timeoutController.abort(signal?.reason);
-    signal?.addEventListener("abort", onExternalAbort, { once: true });
-
     try {
       const stream = await withExponentialBackoff(
-        () =>
-          this.ai.models.generateContentStream({
-            model: input.model,
-            contents,
-            config: {
-              ...(systemInstruction ? { systemInstruction } : {}),
-              ...(functionDeclarations.length > 0 ? { tools: [{ functionDeclarations }] } : {}),
-              ...(thinkingConfig ? { thinkingConfig } : {}),
-              abortSignal: timeoutController.signal,
-            },
-          }),
+        async () => {
+          const attemptController = new AbortController();
+          const timer = setTimeout(
+            () => attemptController.abort(new Error("Gemini request timed out")),
+            this.timeoutMs,
+          );
+          const onExternalAbort = () => attemptController.abort(signal?.reason);
+          signal?.addEventListener("abort", onExternalAbort, { once: true });
+          try {
+            return await this.ai.models.generateContentStream({
+              model: input.model,
+              contents,
+              config: {
+                ...(systemInstruction ? { systemInstruction } : {}),
+                ...(functionDeclarations.length > 0 ? { tools: [{ functionDeclarations }] } : {}),
+                ...(thinkingConfig ? { thinkingConfig } : {}),
+                abortSignal: attemptController.signal,
+              },
+            });
+          } finally {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", onExternalAbort);
+          }
+        },
         classifyGeminiError,
         this.retryOptions,
-        timeoutController.signal,
+        signal,
       );
 
       let accumulatedText = "";
@@ -129,9 +137,6 @@ export class GeminiLlmProvider implements LlmProvider {
       };
     } catch (error) {
       throw classifyGeminiError(error);
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onExternalAbort);
     }
   }
 }

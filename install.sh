@@ -47,5 +47,35 @@ else
     fi
 fi
 
+# 5. Configuração Interativa Global (~/.harness/config.json)
+echo -e "\n${BLUE}=== Configuração do Provedor de LLM ===${NC}"
+read -p "Deseja configurar seu Provedor, Modelo e API Key agora para uso global? (S/n): " CONFIGURE_NOW
+CONFIGURE_NOW=${CONFIGURE_NOW:-S}
+
+if [[ "$CONFIGURE_NOW" =~ ^[SsYy]$ ]]; then
+    read -p "Provedor [gemini / anthropic / openai] (padrão: gemini): " PROVIDER
+    PROVIDER=${PROVIDER:-gemini}
+
+    if [ "$PROVIDER" = "anthropic" ] || [ "$PROVIDER" = "claude" ]; then
+        DEFAULT_MODEL="claude-3-5-sonnet-20241022"
+    elif [ "$PROVIDER" = "openai" ] || [ "$PROVIDER" = "gpt" ]; then
+        DEFAULT_MODEL="gpt-4o"
+    else
+        DEFAULT_MODEL="gemini-2.5-flash"
+    fi
+
+    read -p "Modelo padrão (padrão: $DEFAULT_MODEL): " MODEL
+    MODEL=${MODEL:-$DEFAULT_MODEL}
+
+    read -p "API Key do provedor $PROVIDER: " API_KEY
+
+    if [ -n "$API_KEY" ]; then
+        bun run "$MAIN_FILE" config --provider "$PROVIDER" --model "$MODEL" --api-key "$API_KEY"
+        echo -e "${GREEN}✓ Configuração salva com sucesso!${NC}"
+    else
+        echo -e "${RED}API Key vazia. Você poderá configurar depois com 'harness config --provider ... --model ... --api-key ...'${NC}"
+    fi
+fi
+
 echo -e "\n${GREEN}=== Instalação concluída com sucesso! ===${NC}"
 echo -e "Agora você pode abrir um novo terminal em qualquer lugar e digitar: ${BLUE}harness${NC}"
