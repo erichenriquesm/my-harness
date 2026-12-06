@@ -61,7 +61,7 @@ if [[ "$CONFIGURE_NOW" =~ ^[SsYy]$ ]]; then
     elif [ "$PROVIDER" = "openai" ] || [ "$PROVIDER" = "gpt" ]; then
         DEFAULT_MODEL="gpt-4o"
     else
-        DEFAULT_MODEL="gemini-2.5-flash"
+        DEFAULT_MODEL="gemini-3.5-flash-lite"
     fi
 
     read -p "Modelo padrão (padrão: $DEFAULT_MODEL): " MODEL

@@ -210,7 +210,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
           ? "claude-sonnet-4-20250514"
           : provider === "openai" || provider === "gpt"
             ? "gpt-4o"
-            : "gemini-2.5-flash";
+            : "gemini-3.5-flash-lite";
       const modelInput = (
         await rl.question(`Model (${current.model ?? defaultModel}): `)
       ).trim();

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Instalador do Harness para Windows (PowerShell)
 .DESCRIPTION
@@ -53,7 +53,7 @@ if ([string]::IsNullOrWhiteSpace($ConfigureNow) -or $ConfigureNow -eq "S" -or $C
     $Provider = Read-Host "Provedor [gemini / anthropic / openai] (padrão: gemini)"
     if ([string]::IsNullOrWhiteSpace($Provider)) { $Provider = "gemini" }
 
-    $DefaultModel = "gemini-2.5-flash"
+    $DefaultModel = "gemini-3.5-flash-lite"
     if ($Provider -eq "anthropic" -or $Provider -eq "claude") { $DefaultModel = "claude-3-5-sonnet-20241022" }
     elseif ($Provider -eq "openai" -or $Provider -eq "gpt") { $DefaultModel = "gpt-4o" }
 

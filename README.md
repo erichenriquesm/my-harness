@@ -26,7 +26,7 @@ Para alterar essas configurações depois via CLI:
 harness config
 
 # Ou diretamente por flags
-harness config --provider gemini --model gemini-2.5-flash --api-key "sua_chave"
+harness config --provider gemini --model gemini-3.5-flash-lite --api-key "sua_chave"
 ```
 
 Após a instalação, você poderá rodar o harness de qualquer lugar do terminal apenas digitando:
