@@ -22,9 +22,12 @@ describe("buildSystemPrompt with projectInstructions", () => {
     });
 
     expect(prompt).toContain("Active permission mode: auto-edit");
-    expect(prompt).toContain("Harness Capabilities:");
+    expect(prompt).toContain("Harness Usage & Commands:");
+    expect(prompt).toContain("Guardrail (Harness Questions):");
     expect(prompt).toContain("/mode [ask|auto-edit|autonomous]");
     expect(prompt).toContain("/agents, /agent <id|name|main>, /back");
+    expect(prompt).not.toContain("~/.harness/");
+    expect(prompt).not.toContain("audit logs");
     expect(prompt).toContain("AGENTS.md");
     expect(prompt).toContain("Always run bun test before finishing.");
     expect(prompt).toContain("### style.md");
