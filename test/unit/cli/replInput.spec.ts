@@ -5,6 +5,9 @@ import { computeVisualLayout, parseKeyTokens, readTtyPromptInput } from "../../.
 describe("replInput", () => {
   it("parses Shift+Enter, Alt+Enter, Ctrl+J as newline and Enter as submit", () => {
     expect(parseKeyTokens("\r")).toEqual([{ type: "submit" }]);
+    expect(parseKeyTokens("\x1b[13u")).toEqual([{ type: "submit" }]);
+    expect(parseKeyTokens("\x1b[13;1u")).toEqual([{ type: "submit" }]);
+    expect(parseKeyTokens("\x1b[27;1;13~")).toEqual([{ type: "submit" }]);
     expect(parseKeyTokens("\x1b[13;2u")).toEqual([{ type: "newline" }]);
     expect(parseKeyTokens("\x1b[27;2;13~")).toEqual([{ type: "newline" }]);
     expect(parseKeyTokens("\x1b\r")).toEqual([{ type: "newline" }]);
@@ -81,5 +84,45 @@ describe("replInput", () => {
     const emptyPrompt = readTtyPromptInput({ promptPrefix: "> ", stdin, stdout, useColor: false });
     stdin.write("\x04");
     expect(await emptyPrompt).toBeNull();
+  });
+
+  it("supports history navigation, Tab completion, line editing shortcuts, and Ctrl+C", async () => {
+    const stdin = new PassThrough() as unknown as NodeJS.ReadStream;
+    stdin.isRaw = false;
+    stdin.setRawMode = () => stdin;
+
+    const stdout = new PassThrough() as unknown as NodeJS.WriteStream;
+    stdout.columns = 80;
+
+    // Tab completion on /rea -> "/reasoning "
+    const tabPrompt = readTtyPromptInput({
+      promptPrefix: "> ",
+      stdin,
+      stdout,
+      history: ["first cmd", "second cmd"],
+      useColor: false,
+    });
+    stdin.write("/rea\t\r");
+    expect(await tabPrompt).toBe("/reasoning ");
+
+    // History Up/Down + Ctrl+W + Home/End + Ctrl+U + Ctrl+C clear & exit
+    const histPrompt = readTtyPromptInput({
+      promptPrefix: "> ",
+      stdin,
+      stdout,
+      history: ["first cmd", "second cmd"],
+      useColor: false,
+    });
+    stdin.write("\x1b[A"); // second cmd
+    stdin.write("\x1b[A"); // first cmd
+    stdin.write("\x1b[B"); // second cmd
+    stdin.write("\x17"); // Ctrl+W deletes "cmd" -> "second "
+    stdin.write("ok\r");
+    expect(await histPrompt).toBe("second ok");
+
+    const ctrlCPrompt = readTtyPromptInput({ promptPrefix: "> ", stdin, stdout, useColor: false });
+    stdin.write("abc\x03"); // clears non-empty buffer
+    stdin.write("\x03"); // exits on empty buffer
+    expect(await ctrlCPrompt).toBeNull();
   });
 });

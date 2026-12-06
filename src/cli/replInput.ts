@@ -50,11 +50,27 @@ export function parseKeyTokens(chunk: string): KeyToken[] {
         continue;
       }
 
+      // Plain Enter via CSI u (\x1b[13u or \x1b[13;1u)
+      const plainCsiUMatch = /^\x1b\[13(?:;1)?u/.exec(chunk.slice(i));
+      if (plainCsiUMatch) {
+        tokens.push({ type: "submit" });
+        i += plainCsiUMatch[0].length;
+        continue;
+      }
+
       // Shift/Alt/Ctrl+Enter via CSI u (\x1b[13;2u, \x1b[13;3u, \x1b[13;5u)
       const csiUMatch = /^\x1b\[13;(?:2|3|5|6)u/.exec(chunk.slice(i));
       if (csiUMatch) {
         tokens.push({ type: "newline" });
         i += csiUMatch[0].length;
+        continue;
+      }
+
+      // Plain Enter via xterm modifyOtherKeys (\x1b[27;1;13~)
+      const plainModKeysMatch = /^\x1b\[27;1;13~/.exec(chunk.slice(i));
+      if (plainModKeysMatch) {
+        tokens.push({ type: "submit" });
+        i += plainModKeysMatch[0].length;
         continue;
       }
 
@@ -324,13 +340,13 @@ export async function readTtyPromptInput(options: ReadPromptInputOptions): Promi
   const wasRaw = Boolean(stdin.isRaw);
   stdin.setRawMode?.(true);
   stdin.resume();
-  stdout.write("\x1b[?2004h");
+  stdout.write("\x1b[?2004h\x1b[>1u\x1b[>4;1m");
   render(false);
 
   return await new Promise<string | null>((resolve) => {
     const cleanup = () => {
       stdin.off("data", onData);
-      stdout.write("\x1b[?2004l");
+      stdout.write("\x1b[<u\x1b[>4;0m\x1b[?2004l");
       if (!wasRaw) {
         stdin.setRawMode?.(false);
       }
