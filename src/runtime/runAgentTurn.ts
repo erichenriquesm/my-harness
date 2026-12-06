@@ -86,6 +86,7 @@ function ensureSystemMessage(
       repoRoot: session.repoRoot,
       plan: session.plan,
       gitBranch,
+      permissionMode: session.permissionMode,
       projectInstructions,
     });
   const first = messages[0];

@@ -6,6 +6,7 @@ describe("buildSystemPrompt with projectInstructions", () => {
     const prompt = buildSystemPrompt({
       repoRoot: "/tmp/repo",
       gitBranch: "main",
+      permissionMode: "auto-edit",
       plan: null,
       projectInstructions: {
         agentsMd: "Always run bun test before finishing.",
@@ -20,6 +21,10 @@ describe("buildSystemPrompt with projectInstructions", () => {
       },
     });
 
+    expect(prompt).toContain("Active permission mode: auto-edit");
+    expect(prompt).toContain("Harness Capabilities:");
+    expect(prompt).toContain("/mode [ask|auto-edit|autonomous]");
+    expect(prompt).toContain("/agents, /agent <id|name|main>, /back");
     expect(prompt).toContain("AGENTS.md");
     expect(prompt).toContain("Always run bun test before finishing.");
     expect(prompt).toContain("### style.md");
