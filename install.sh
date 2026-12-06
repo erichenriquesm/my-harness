@@ -23,28 +23,27 @@ bun install
 
 # 3. Descobrir diretório do script e bin path
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MAIN_FILE="$SCRIPT_DIR/src/main.ts"
+DIST_BIN="$SCRIPT_DIR/dist/harness"
 
-# Garantir que o main.ts tem permissão de execução e shebang correto
-chmod +x "$MAIN_FILE"
+# Gerar binário standalone compilado se não existir
+echo -e "${BLUE}Compilando binário standalone do Harness...${NC}"
+bun build "$SCRIPT_DIR/src/main.ts" --compile --outfile "$DIST_BIN"
+chmod +x "$DIST_BIN"
 
-# 4. Registrar globalmente com bun link ou criando symlink em /usr/local/bin
+# 4. Registrar globalmente criando symlink em /usr/local/bin ou ~/.bun/bin
 echo -e "${BLUE}Configurando comando global 'harness'...${NC}"
 
-# Tentar bun link
-if bun link --help &> /dev/null; then
-    bun link
-    echo -e "${GREEN}✓ Comando 'harness' registrado via 'bun link'!${NC}"
+BIN_PATH="/usr/local/bin/harness"
+if [ -w /usr/local/bin ]; then
+    ln -sf "$DIST_BIN" "$BIN_PATH"
+    echo -e "${GREEN}✓ Binário instalado em $BIN_PATH${NC}"
 else
-    # Fallback criando symlink manual se possível
-    BIN_PATH="/usr/local/bin/harness"
-    if [ -w /usr/local/bin ]; then
-        ln -sf "$MAIN_FILE" "$BIN_PATH"
-        echo -e "${GREEN}✓ Symlink criado em $BIN_PATH${NC}"
-    else
-        echo -e "${RED}Aviso: Não foi possível escrever em /usr/local/bin sem sudo.${NC}"
-        echo "Você pode executar 'sudo ln -s $MAIN_FILE /usr/local/bin/harness' ou usar 'bun link'."
-    fi
+    # Fallback para pasta local do usuario se nao tiver acesso root
+    USER_BIN_DIR="$HOME/.local/bin"
+    mkdir -p "$USER_BIN_DIR"
+    ln -sf "$DIST_BIN" "$USER_BIN_DIR/harness"
+    echo -e "${GREEN}✓ Binário instalado em $USER_BIN_DIR/harness${NC}"
+    echo "Certifique-se de que $USER_BIN_DIR está no seu PATH do shell."
 fi
 
 # 5. Configuração Interativa Global (~/.harness/config.json)

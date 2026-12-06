@@ -37,6 +37,22 @@ harness
 
 ---
 
+## Como Compilar o Binário Standalone (Distribuição sem expor código-fonte)
+
+Se você deseja distribuir o Harness como um binário único compilado (sem expor o código-fonte em TypeScript para o usuário final):
+
+1. Certifique-se de ter o **Bun** instalado.
+2. Compile o binário standalone:
+   ```bash
+   bun build ./src/main.ts --compile --outfile dist/harness
+   ```
+3. O binário executável autocontido será gerado em `dist/harness`. Você pode movê-lo para o diretório de binários globais do seu sistema (ex: `/usr/local/bin/harness`):
+   ```bash
+   sudo cp dist/harness /usr/local/bin/harness
+   ```
+
+---
+
 ## Pré-requisitos e Configuração de Providers
 
 1. **Bun** (`>= 1.3`) e **Git** instalados.
