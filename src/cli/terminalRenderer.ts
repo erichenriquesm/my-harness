@@ -66,6 +66,17 @@ export class TerminalRenderer implements UiRenderer {
     this.startTransient("Thinking...");
   }
 
+  onRetry(attempt: number, maxAttempts: number, delayMs: number, reason: string): void {
+    this.clearTransient();
+    const waitLabel = delayMs >= 1000 ? `${(delayMs / 1000).toFixed(1)}s` : `${delayMs}ms`;
+    const compactReason = reason.replace(/\s+/g, " ").trim();
+    const shortReason = compactReason.length > 120 ? `${compactReason.slice(0, 117)}...` : compactReason;
+    this.stdout.write(
+      `${this.color("33", `\n⏳ [retry ${attempt}/${maxAttempts}]`)} ${this.color("90", `retrying in ${waitLabel} (${shortReason})`)}\n`,
+    );
+    this.startTransient(`Retrying in ${waitLabel} (attempt ${attempt + 1}/${maxAttempts})...`);
+  }
+
   onThoughtDelta(text: string): void {
     this.clearTransient();
     if (!this.wroteThoughtHeader) {

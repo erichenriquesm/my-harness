@@ -1,4 +1,7 @@
 import { LlmQuotaExceededError, LlmTransientError } from "../core/errors.ts";
+import type { LlmStreamEvent } from "../core/types.ts";
+
+export type RetryWaitEvent = Extract<LlmStreamEvent, { readonly type: "retry_wait" }>;
 
 export interface RetryOptions {
   readonly baseMs: number;
@@ -48,12 +51,37 @@ function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-export async function withExponentialBackoff<T>(
+/**
+ * Executes an async operation with a per-attempt timeout linked to an optional external AbortSignal.
+ */
+export async function withAttemptTimeout<T>(
+  timeoutMs: number,
+  timeoutMessage: string,
+  signal: AbortSignal | undefined,
+  operation: (attemptSignal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const attemptController = new AbortController();
+  const timer = setTimeout(() => attemptController.abort(new Error(timeoutMessage)), timeoutMs);
+  const onExternalAbort = () => attemptController.abort(signal?.reason);
+  signal?.addEventListener("abort", onExternalAbort, { once: true });
+  try {
+    return await operation(attemptController.signal);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onExternalAbort);
+  }
+}
+
+/**
+ * Retries an async operation with exponential backoff + full jitter (or server-hinted delay),
+ * yielding `retry_wait` events before sleeping so the UI can report backoff progress.
+ */
+export async function* withRetryStream<T>(
   operation: () => Promise<T>,
   classifyError: (err: unknown) => Error,
   options: Partial<RetryOptions> = {},
   signal?: AbortSignal,
-): Promise<T> {
+): AsyncGenerator<RetryWaitEvent, T, void> {
   const cfg = { ...DEFAULT_OPTIONS, ...options };
   const rand = cfg.random ?? Math.random;
   let lastError: Error | undefined;
@@ -78,9 +106,30 @@ export async function withExponentialBackoff<T>(
         hintedDelay !== undefined
           ? Math.min(maxDelay, hintedDelay + 250)
           : computeFullJitterDelay(attempt, cfg.baseMs, cfg.capMs, rand);
+
+      yield {
+        type: "retry_wait",
+        attempt: attempt + 1,
+        maxAttempts: cfg.maxAttempts,
+        delayMs: delay,
+        reason: classified.message,
+      };
       await waitWithSignal(delay, signal);
     }
   }
 
   throw lastError ?? new Error("Retry attempts exhausted.");
+}
+
+export async function withExponentialBackoff<T>(
+  operation: () => Promise<T>,
+  classifyError: (err: unknown) => Error,
+  options: Partial<RetryOptions> = {},
+  signal?: AbortSignal,
+): Promise<T> {
+  const gen = withRetryStream(operation, classifyError, options, signal);
+  while (true) {
+    const step = await gen.next();
+    if (step.done) return step.value;
+  }
 }

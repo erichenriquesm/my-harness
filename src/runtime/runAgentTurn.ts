@@ -121,6 +121,10 @@ async function streamModelTurn(
     },
     signal,
   )) {
+    if (event.type === "retry_wait") {
+      deps.uiRenderer.onRetry?.(event.attempt, event.maxAttempts, event.delayMs, event.reason);
+      continue;
+    }
     if (event.type === "thought_delta") {
       deps.uiRenderer.onThoughtDelta?.(event.text);
       continue;

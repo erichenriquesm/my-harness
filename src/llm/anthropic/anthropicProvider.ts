@@ -7,7 +7,7 @@ import type {
   ToolCall,
 } from "../../core/types.ts";
 import type { IdGenerator, LlmProvider } from "../../runtime/contracts.ts";
-import { type RetryOptions, withExponentialBackoff } from "../retry.ts";
+import { type RetryOptions, withAttemptTimeout, withRetryStream } from "../retry.ts";
 import { classifyHttpLlmError, HttpStatusError, parseSseStream } from "../sse.ts";
 
 export interface AnthropicProviderOptions {
@@ -139,33 +139,29 @@ export class AnthropicLlmProvider implements LlmProvider {
       ...(thinkingBudget ? { thinking: { type: "enabled", budget_tokens: thinkingBudget } } : {}),
     };
 
-    const timeoutController = new AbortController();
-    const timer = setTimeout(() => timeoutController.abort(new Error("Anthropic request timed out")), this.timeoutMs);
-    const onExternalAbort = () => timeoutController.abort(signal?.reason);
-    signal?.addEventListener("abort", onExternalAbort, { once: true });
-
     try {
-      const response = await withExponentialBackoff(
-        async () => {
-          const res = await fetch(`${this.baseUrl}/v1/messages`, {
-            method: "POST",
-            headers: {
-              "x-api-key": this.apiKey,
-              "anthropic-version": ANTHROPIC_VERSION,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify(body),
-            signal: timeoutController.signal,
-          });
-          if (!res.ok) {
-            const errText = await res.text();
-            throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
-          }
-          return res;
-        },
+      const response = yield* withRetryStream(
+        () =>
+          withAttemptTimeout(this.timeoutMs, "Anthropic request timed out", signal, async (attemptSignal) => {
+            const res = await fetch(`${this.baseUrl}/v1/messages`, {
+              method: "POST",
+              headers: {
+                "x-api-key": this.apiKey,
+                "anthropic-version": ANTHROPIC_VERSION,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify(body),
+              signal: attemptSignal,
+            });
+            if (!res.ok) {
+              const errText = await res.text();
+              throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
+            }
+            return res;
+          }),
         classifyHttpLlmError,
         this.retryOptions,
-        timeoutController.signal,
+        signal,
       );
 
       if (!response.body) {
@@ -271,9 +267,6 @@ export class AnthropicLlmProvider implements LlmProvider {
       };
     } catch (error) {
       throw classifyHttpLlmError(error);
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onExternalAbort);
     }
   }
 }

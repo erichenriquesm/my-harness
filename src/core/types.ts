@@ -221,6 +221,13 @@ export type LlmStreamEvent =
   | { readonly type: "text_delta"; readonly text: string }
   | { readonly type: "thought_delta"; readonly text: string }
   | {
+      readonly type: "retry_wait";
+      readonly attempt: number;
+      readonly maxAttempts: number;
+      readonly delayMs: number;
+      readonly reason: string;
+    }
+  | {
       readonly type: "turn_complete";
       readonly content: string;
       readonly toolCalls: readonly ToolCall[];

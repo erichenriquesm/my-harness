@@ -37,6 +37,10 @@ describe("TerminalRenderer transient status", () => {
     expect(text).toContain("\r\x1b[2K\n◆ Hello world!");
     expect(text).not.toContain("Thinking...Hello world!");
 
+    renderer.onRetry(1, 3, 2500, "Quota exceeded. Please retry in 2.5s.");
+    expect(out.getOutput()).toContain("[retry 1/3] retrying in 2.5s");
+    renderer.clearTransient();
+
     // Also verify tool running transient spinner is cleared before tool result
     const out2 = makeCaptureStream();
     const renderer2 = new TerminalRenderer({

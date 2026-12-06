@@ -42,6 +42,7 @@ export interface AuditLogger {
 
 export interface UiRenderer {
   onThinkingStart?(): void;
+  onRetry?(attempt: number, maxAttempts: number, delayMs: number, reason: string): void;
   onThoughtDelta?(text: string): void;
   onTextDelta(text: string): void;
   onToolStart?(toolName: string, args: Record<string, unknown>): void;

@@ -78,8 +78,9 @@ describe("TI-05: GeminiLlmProvider against in-process fake HTTP server", () => {
     }
 
     expect(attempts).toBe(2);
-    expect(events[0]).toEqual({ type: "text_delta", text: "Hello from fake Gemini!" });
-    const complete = events[1];
+    expect(events[0]).toMatchObject({ type: "retry_wait", attempt: 1, maxAttempts: 3 });
+    expect(events[1]).toEqual({ type: "text_delta", text: "Hello from fake Gemini!" });
+    const complete = events[2];
     expect(complete?.type).toBe("turn_complete");
     if (complete?.type === "turn_complete") {
       expect(complete.usage.totalTokens).toBe(18);

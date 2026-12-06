@@ -6,7 +6,7 @@ import type {
   ToolCall,
 } from "../../core/types.ts";
 import type { IdGenerator, LlmProvider } from "../../runtime/contracts.ts";
-import { type RetryOptions, withExponentialBackoff } from "../retry.ts";
+import { type RetryOptions, withAttemptTimeout, withRetryStream } from "../retry.ts";
 import { classifyHttpLlmError, HttpStatusError, parseSseStream } from "../sse.ts";
 
 export interface OpenAIProviderOptions {
@@ -108,32 +108,28 @@ export class OpenAILlmProvider implements LlmProvider {
       ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
     };
 
-    const timeoutController = new AbortController();
-    const timer = setTimeout(() => timeoutController.abort(new Error("OpenAI request timed out")), this.timeoutMs);
-    const onExternalAbort = () => timeoutController.abort(signal?.reason);
-    signal?.addEventListener("abort", onExternalAbort, { once: true });
-
     try {
-      const response = await withExponentialBackoff(
-        async () => {
-          const res = await fetch(`${this.baseUrl}/v1/chat/completions`, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${this.apiKey}`,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify(body),
-            signal: timeoutController.signal,
-          });
-          if (!res.ok) {
-            const errText = await res.text();
-            throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
-          }
-          return res;
-        },
+      const response = yield* withRetryStream(
+        () =>
+          withAttemptTimeout(this.timeoutMs, "OpenAI request timed out", signal, async (attemptSignal) => {
+            const res = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${this.apiKey}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify(body),
+              signal: attemptSignal,
+            });
+            if (!res.ok) {
+              const errText = await res.text();
+              throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
+            }
+            return res;
+          }),
         classifyHttpLlmError,
         this.retryOptions,
-        timeoutController.signal,
+        signal,
       );
 
       if (!response.body) {
@@ -230,9 +226,6 @@ export class OpenAILlmProvider implements LlmProvider {
       };
     } catch (error) {
       throw classifyHttpLlmError(error);
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onExternalAbort);
     }
   }
 }

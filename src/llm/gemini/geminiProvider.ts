@@ -9,7 +9,7 @@ import {
   mapMessagesToGemini,
   mapToolDefinitions,
 } from "./geminiMapper.ts";
-import { type RetryOptions, withExponentialBackoff } from "../retry.ts";
+import { type RetryOptions, withAttemptTimeout, withRetryStream } from "../retry.ts";
 
 export interface GeminiProviderOptions {
   readonly apiKey: string;
@@ -43,31 +43,20 @@ export class GeminiLlmProvider implements LlmProvider {
     const thinkingConfig = buildThinkingConfig(input.model, input.reasoningEffort, input.includeThoughts);
 
     try {
-      const stream = await withExponentialBackoff(
-        async () => {
-          const attemptController = new AbortController();
-          const timer = setTimeout(
-            () => attemptController.abort(new Error("Gemini request timed out")),
-            this.timeoutMs,
-          );
-          const onExternalAbort = () => attemptController.abort(signal?.reason);
-          signal?.addEventListener("abort", onExternalAbort, { once: true });
-          try {
-            return await this.ai.models.generateContentStream({
+      const stream = yield* withRetryStream(
+        () =>
+          withAttemptTimeout(this.timeoutMs, "Gemini request timed out", signal, (attemptSignal) =>
+            this.ai.models.generateContentStream({
               model: input.model,
               contents,
               config: {
                 ...(systemInstruction ? { systemInstruction } : {}),
                 ...(functionDeclarations.length > 0 ? { tools: [{ functionDeclarations }] } : {}),
                 ...(thinkingConfig ? { thinkingConfig } : {}),
-                abortSignal: attemptController.signal,
+                abortSignal: attemptSignal,
               },
-            });
-          } finally {
-            clearTimeout(timer);
-            signal?.removeEventListener("abort", onExternalAbort);
-          }
-        },
+            }),
+          ),
         classifyGeminiError,
         this.retryOptions,
         signal,
