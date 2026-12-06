@@ -77,8 +77,11 @@ export class TerminalRenderer implements UiRenderer {
 
   onTextDelta(text: string): void {
     this.clearTransient();
-    if (this.wroteThoughtHeader && !this.wroteTextInTurn) {
-      this.stdout.write("\n\n");
+    if (!this.wroteTextInTurn) {
+      this.stdout.write(this.wroteThoughtHeader ? "\n\n" : "\n");
+      if (this.isTTY) {
+        this.stdout.write(this.color("1;32", "◆ "));
+      }
     }
     this.wroteTextInTurn = true;
     this.stdout.write(text);
@@ -86,6 +89,7 @@ export class TerminalRenderer implements UiRenderer {
 
   onToolStart(toolName: string, args: Record<string, unknown>): void {
     this.clearTransient();
+    this.wroteTextInTurn = false;
     const preview = this.formatArgsPreview(args);
     const badge = this.color("1;35", "⚙️  TOOL");
     this.stdout.write(`\n${badge} ${this.color("1;36", toolName)}${preview ? this.color("90", ` (${preview})`) : ""}\n`);

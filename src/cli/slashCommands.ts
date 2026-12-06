@@ -66,17 +66,20 @@ async function selectFromList(
   ask: (question: string) => Promise<string>,
   allowCustom: boolean,
 ): Promise<string | null> {
-  stdout.write(`\n${title} (current: ${current}):\n`);
+  const useColor = !process.env.NO_COLOR;
+  const paint = (code: string, text: string) => (useColor ? `\x1b[${code}m${text}\x1b[0m` : text);
+
+  stdout.write(`\n${paint("1;36", title)} ${paint("90", `(current: ${current}):`)}\n`);
   options.forEach((opt, idx) => {
-    const marker = opt === current ? " (current)" : "";
-    stdout.write(`  ${idx + 1}. ${opt}${marker}\n`);
+    const marker = opt === current ? paint("32", " (current)") : "";
+    stdout.write(`  ${paint("33", `${idx + 1}.`)} ${opt}${marker}\n`);
   });
   if (allowCustom) {
-    stdout.write(`  ${options.length + 1}. Custom ID...\n`);
+    stdout.write(`  ${paint("33", `${options.length + 1}.`)} ${paint("90", "Custom ID...")}\n`);
   }
 
   const maxChoice = allowCustom ? options.length + 1 : options.length;
-  const answer = (await ask(`Choose [1-${maxChoice}] (Enter to cancel): `)).trim();
+  const answer = (await ask(paint("1;36", `Choose [1-${maxChoice}] (Enter to cancel): `))).trim();
   if (answer.length === 0) {
     stdout.write("Cancelled.\n");
     return null;

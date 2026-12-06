@@ -34,7 +34,7 @@ describe("TerminalRenderer transient status", () => {
 
     const text = out.getOutput();
     // Should have cleared the transient line with \r\x1b[2K before printing "Hello world!"
-    expect(text).toContain("\r\x1b[2KHello world!");
+    expect(text).toContain("\r\x1b[2K\n◆ Hello world!");
     expect(text).not.toContain("Thinking...Hello world!");
 
     // Also verify tool running transient spinner is cleared before tool result
@@ -66,7 +66,7 @@ describe("TerminalRenderer transient status", () => {
     renderer.onTextDelta("Clean answer");
     renderer.finishTurn();
 
-    expect(out.getOutput()).toBe("Clean answer\n");
+    expect(out.getOutput()).toBe("\nClean answer\n");
   });
 
   it("formats Claude Code-style REPL welcome banner with session and context window", () => {
