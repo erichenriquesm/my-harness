@@ -125,7 +125,8 @@ export class FakeSessionStore implements SessionStore {
         model: s.model,
         messageCount: s.messages.length,
         updatedAt: s.updatedAt,
-      }));
+      }))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 }
 

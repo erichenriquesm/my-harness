@@ -123,6 +123,7 @@ bun run start -- --non-interactive "rode os testes e corrija falhas"
 | `/plan` | Exibe o plano de tarefas atual criado pelo agente |
 | `/status` | Mostra sessão ativa, repositório, modelo, reasoning e uso de tokens (% da janela) |
 | `/sessions` | Lista as sessões salvas para o repositório atual |
+| `/resume [session id]` | Retoma uma sessão salva dentro do REPL (abre *select* interativo se omitido) |
 | `/clear` | Limpa as mensagens da conversa na sessão atual |
 | `/help` | Lista todos os comandos disponíveis |
 | `/exit` | Encerra o REPL |

@@ -111,7 +111,7 @@ describe("slashCommands", () => {
   it("filters slash commands live when typing /", async () => {
     expect(filterSlashCommands("/").length).toBeGreaterThanOrEqual(8);
     expect(filterSlashCommands("/m").map((c) => c.name)).toEqual(["/model"]);
-    expect(filterSlashCommands("/re").map((c) => c.name)).toEqual(["/reasoning"]);
+    expect(filterSlashCommands("/re").map((c) => c.name)).toEqual(["/reasoning", "/resume"]);
     expect(filterSlashCommands("hello")).toEqual([]);
 
     const out = makeMemoryStdout();
@@ -123,5 +123,41 @@ describe("slashCommands", () => {
     });
     expect(res.handled).toBe(true);
     expect(out.getText()).toContain("/model");
+    expect(out.getText()).toContain("/resume");
+  });
+
+  it("supports /resume directly and via interactive select mode", async () => {
+    const store = new FakeSessionStore();
+    const s1 = makeSession();
+    const s2 = {
+      ...makeSession(),
+      id: "ses_2",
+      model: "gpt-4.1",
+      messages: [
+        { id: "m1", role: "user" as const, content: "old", createdAt: "2026-12-05T20:10:00Z" },
+        { id: "m2", role: "assistant" as const, content: "reply", createdAt: "2026-12-05T20:10:01Z" },
+      ],
+      updatedAt: "2026-12-05T20:10:01Z",
+    };
+    await store.save(s1);
+    await store.save(s2);
+
+    const out = makeMemoryStdout();
+    const direct = await handleSlashCommand("/resume ses_2", {
+      session: s1,
+      contextWindowTokens: 1000,
+      sessionStore: store,
+      stdout: out.stream,
+    });
+    expect(direct.session.id).toBe("ses_2");
+
+    const selected = await handleSlashCommand("/resume", {
+      session: s2,
+      contextWindowTokens: 1000,
+      sessionStore: store,
+      stdout: out.stream,
+      ask: async () => "2",
+    });
+    expect(selected.session.id).toBe("ses_1");
   });
 });

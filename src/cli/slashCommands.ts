@@ -25,6 +25,7 @@ export const SLASH_COMMANDS: readonly SlashCommandInfo[] = [
   { name: "/plan", usage: "/plan", description: "Show active task plan" },
   { name: "/status", usage: "/status", description: "Show model, reasoning, tokens, and session info" },
   { name: "/sessions", usage: "/sessions", description: "List saved sessions for this repository" },
+  { name: "/resume", usage: "/resume [session id]", description: "Resume a saved session (select if omitted)" },
   { name: "/clear", usage: "/clear", description: "Clear conversation messages in current session" },
   { name: "/exit", usage: "/exit", description: "Exit REPL" },
 ];
@@ -144,6 +145,39 @@ export async function handleSlashCommand(
       ctx.stdout.write(`  ${item.id}  (${item.model}, ${item.messageCount} msgs, ${item.updatedAt})\n`);
     }
     return { handled: true, session: ctx.session };
+  }
+
+  if (cmd === "/resume") {
+    let targetId = arg;
+    if (targetId.length === 0) {
+      const list = await listRepoSessions(ctx.session.repoRoot, ctx.sessionStore);
+      if (list.length === 0) {
+        ctx.stdout.write("No saved sessions for this repository.\n");
+        return { handled: true, session: ctx.session };
+      }
+      if (!ctx.ask) {
+        for (const item of list) {
+          ctx.stdout.write(`  ${item.id}  (${item.model}, ${item.messageCount} msgs, ${item.updatedAt})\n`);
+        }
+        return { handled: true, session: ctx.session };
+      }
+      const labels = list.map((item) => `${item.id} (${item.model}, ${item.messageCount} msgs, ${item.updatedAt})`);
+      const currentIdx = list.findIndex((item) => item.id === ctx.session.id);
+      const currentLabel = currentIdx >= 0 ? (labels[currentIdx] ?? ctx.session.id) : ctx.session.id;
+      const picked = await selectFromList("Select session to resume", labels, currentLabel, ctx.stdout, ctx.ask, false);
+      if (!picked) {
+        return { handled: true, session: ctx.session };
+      }
+      targetId = picked.split(/\s+/)[0] ?? "";
+    }
+
+    const loaded = await ctx.sessionStore.findById(ctx.session.repoRoot, targetId);
+    if (!loaded) {
+      ctx.stdout.write(`Session "${targetId}" not found.\n`);
+      return { handled: true, session: ctx.session };
+    }
+    ctx.stdout.write(`Resumed session ${loaded.id} (${loaded.messages.length} msgs, model: ${loaded.model}).\n`);
+    return { handled: true, session: loaded };
   }
 
   if (cmd === "/status") {
