@@ -50,6 +50,11 @@ export function parseKeyTokens(chunk: string): KeyToken[] {
         continue;
       }
 
+      // Fallback/direct paste without \x1b[200~ header (e.g. multi-line chunk or terminal pasting raw text containing \n or \r)
+      if (chunk.includes("\n") || chunk.includes("\r")) {
+        // If it's just \x1b\r (Alt+Enter), let's check that first or handle below
+      }
+
       // Plain Enter via CSI u (\x1b[13u or \x1b[13;1u)
       const plainCsiUMatch = /^\x1b\[13(?:;1)?u/.exec(chunk.slice(i));
       if (plainCsiUMatch) {
@@ -86,6 +91,27 @@ export function parseKeyTokens(chunk: string): KeyToken[] {
       if (chunk[i + 1] === "\r" || chunk[i + 1] === "\n") {
         tokens.push({ type: "newline" });
         i += 2;
+        continue;
+      }
+
+      // Check if remainder is a paste block or contains newlines without bracketed paste header
+      const remainder = chunk.slice(i);
+      if (remainder.includes("\n") || remainder.includes("\r")) {
+        const normalized = remainder.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        if (normalized.length > 0) {
+          tokens.push({ type: "text", text: normalized });
+        }
+        i = chunk.length;
+        continue;
+      }
+
+      // Fallback/direct paste or sequence starting with ESC containing newlines (\n or \r)
+      if (chunk.slice(i).includes("\n") || chunk.slice(i).includes("\r")) {
+        const normalized = chunk.slice(i).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        if (normalized.length > 0) {
+          tokens.push({ type: "text", text: normalized });
+        }
+        i = chunk.length;
         continue;
       }
 
