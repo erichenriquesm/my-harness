@@ -123,6 +123,27 @@ export class TerminalRenderer implements UiRenderer {
     this.stderr.write(this.color("33", `\n⚠️  [warning] ${message}\n`));
   }
 
+  onSubagentStart(subagentId: string, agentName: string, role: string): void {
+    this.clearTransient();
+    this.stdout.write(
+      this.color("36", `\n[agent:${agentName} (${subagentId})] `) + this.color("90", `started: ${role}\n`),
+    );
+  }
+
+  onSubagentProgress(subagentId: string, agentName: string, message: string): void {
+    this.clearTransient();
+    this.stdout.write(this.color("90", `  [agent:${agentName} (${subagentId})] ${message}\n`));
+  }
+
+  onSubagentEnd(subagentId: string, agentName: string, status: string, durationMs: number): void {
+    this.clearTransient();
+    const icon = status === "completed" ? this.color("32", "✔") : this.color("31", "✘");
+    const secs = (durationMs / 1000).toFixed(1);
+    this.stdout.write(
+      `${icon} ${this.color("36", `[agent:${agentName} (${subagentId})]`)} ${status} (${secs}s)\n`,
+    );
+  }
+
   finishTurn(): void {
     this.clearTransient();
     if (this.wroteTextInTurn || this.wroteThoughtHeader) {

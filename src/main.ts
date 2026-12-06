@@ -7,11 +7,14 @@ import { TerminalRenderer } from "./cli/terminalRenderer.ts";
 import { loadConfig } from "./config/loadConfig.ts";
 import { createLlmProvider } from "./llm/providerRegistry.ts";
 import type { Clock, IdGenerator, LlmProvider } from "./runtime/contracts.ts";
+import { SerializedApprovalPrompter } from "./runtime/serializedApprovalPrompter.ts";
 import { openOrCreateSession } from "./runtime/sessionManager.ts";
+import { orchestrateSubagents } from "./runtime/subagentOrchestrator.ts";
 import { JsonSessionStore } from "./storage/jsonSessionStore.ts";
 import { JsonlAuditLogger } from "./storage/jsonlAuditLogger.ts";
 import { loadProjectInstructions } from "./storage/projectInstructionsLoader.ts";
 import { resolveRepoRoot } from "./storage/repoResolver.ts";
+import { DefineAgentTool, InvokeAgentTool, OrchestrateAgentsTool } from "./tools/agentTools.ts";
 import { ApplyPatchTool } from "./tools/applyPatch.ts";
 import { EditFileTool } from "./tools/editFile.ts";
 import { FindFilesTool } from "./tools/findFiles.ts";
@@ -30,6 +33,7 @@ interface ParsedArgs {
   readonly providerOverride?: string;
   readonly modelOverride?: string;
   readonly reasoningOverride?: string;
+  readonly permissionModeOverride?: string;
   readonly nonInteractive: boolean;
   readonly help: boolean;
   readonly prompt?: string;
@@ -41,6 +45,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let providerOverride: string | undefined;
   let modelOverride: string | undefined;
   let reasoningOverride: string | undefined;
+  let permissionModeOverride: string | undefined;
   let nonInteractive = false;
   let help = false;
   const positional: string[] = [];
@@ -75,6 +80,10 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       reasoningOverride = argv[++i];
       continue;
     }
+    if (arg === "--permission-mode" && argv[i + 1]) {
+      permissionModeOverride = argv[++i];
+      continue;
+    }
     positional.push(arg);
   }
 
@@ -84,6 +93,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     providerOverride,
     modelOverride,
     reasoningOverride,
+    permissionModeOverride,
     nonInteractive,
     help,
     prompt: positional.length > 0 ? positional.join(" ") : undefined,
@@ -125,8 +135,9 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
         "  --resume <id>        Resume specific session by ID",
         "  --provider <name>    LLM provider adapter (default: gemini)",
         "  --model <id>         Override configured model ID",
-        "  --reasoning <level>  Set reasoning (off | low | medium | high | auto)",
-        "  --non-interactive    Auto-deny sensitive commands without prompting",
+        "  --reasoning <level>        Set reasoning (off | low | medium | high | auto)",
+        "  --permission-mode <mode>   Set permission mode (ask | auto-edit | autonomous)",
+        "  --non-interactive          Auto-deny sensitive commands without prompting",
         "  --help, -h           Show help",
         "",
       ].join("\n"),
@@ -141,6 +152,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
     providerOverride: args.providerOverride,
     modelOverride: args.modelOverride,
     reasoningOverride: args.reasoningOverride,
+    permissionModeOverride: args.permissionModeOverride,
   });
 
   const clock: Clock = { now: () => new Date() };
@@ -158,13 +170,14 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
       repoRoot,
       model: config.model,
       reasoningEffort: config.reasoningEffort,
+      permissionMode: config.permissionMode,
       continueLatest: args.continueLatest,
       resumeSessionId: args.resumeSessionId,
     },
     { sessionStore, clock, idGenerator },
   );
 
-  const toolRegistry = new DefaultToolRegistry([
+  const baseTools = [
     new ReadFileTool(),
     new ListDirectoryTool(),
     new SearchTextTool(),
@@ -175,6 +188,14 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
     new UpdatePlanTool(),
     new RunCommandTool(config.commandTimeoutMs),
     new GitTool(),
+  ];
+
+  const baseRegistryForDefine = new DefaultToolRegistry(baseTools);
+  const toolRegistry = new DefaultToolRegistry([
+    ...baseTools,
+    new DefineAgentTool({ baseRegistry: baseRegistryForDefine, auditLogger, clock }),
+    new InvokeAgentTool(),
+    new OrchestrateAgentsTool(),
   ]);
 
   const baseUrlByProvider = new Map<string, string | undefined>([
@@ -195,7 +216,10 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
     });
 
   const renderer = new TerminalRenderer();
-  const approvalPrompter = new TerminalApprovalPrompter({ nonInteractive: args.nonInteractive });
+  const approvalPrompter = new SerializedApprovalPrompter(
+    new TerminalApprovalPrompter({ nonInteractive: args.nonInteractive }),
+    () => renderer.clearTransient(),
+  );
 
   const deps = {
     llmProvider,
@@ -208,6 +232,33 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
     idGenerator,
   };
 
+  const runSubagents = (
+    tasks: Parameters<typeof orchestrateSubagents>[0],
+    getParentSession: Parameters<typeof orchestrateSubagents>[3],
+    updateParentSession: Parameters<typeof orchestrateSubagents>[4],
+    signal?: AbortSignal,
+  ) =>
+    orchestrateSubagents(
+      tasks,
+      0,
+      {
+        llmProvider,
+        baseToolRegistry: toolRegistry,
+        approvalPrompter,
+        sessionStore,
+        auditLogger,
+        uiRenderer: renderer,
+        clock,
+        idGenerator,
+        contextWindowTokens: config.contextWindowTokens,
+        gitBranch,
+        projectInstructions,
+      },
+      getParentSession,
+      updateParentSession,
+      signal,
+    );
+
   if (args.prompt) {
     return await runOneShot({
       session,
@@ -218,6 +269,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
       projectInstructions,
       renderer,
       deps,
+      runSubagents,
     });
   }
 
@@ -229,6 +281,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
     projectInstructions,
     renderer,
     deps,
+    runSubagents,
   });
   return 0;
 }

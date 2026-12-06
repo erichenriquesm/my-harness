@@ -110,7 +110,7 @@ describe("slashCommands", () => {
 
   it("filters slash commands live when typing /", async () => {
     expect(filterSlashCommands("/").length).toBeGreaterThanOrEqual(8);
-    expect(filterSlashCommands("/m").map((c) => c.name)).toEqual(["/model"]);
+    expect(filterSlashCommands("/m").map((c) => c.name)).toEqual(["/model", "/mode"]);
     expect(filterSlashCommands("/re").map((c) => c.name)).toEqual(["/reasoning", "/resume"]);
     expect(filterSlashCommands("hello")).toEqual([]);
 
@@ -159,5 +159,86 @@ describe("slashCommands", () => {
       ask: async () => "2",
     });
     expect(selected.session.id).toBe("ses_1");
+  });
+
+  it("TU-17: /agents, /agent, and /back switch focus between coordinator and subagents", async () => {
+    const store = new FakeSessionStore();
+    const sessionWithSubs = {
+      ...makeSession(),
+      subagents: [
+        {
+          id: "sub_1",
+          agentName: "explorer",
+          role: "Explore cli",
+          depth: 1,
+          status: "completed" as const,
+          model: "gemini-3.5-flash-lite",
+          reasoningEffort: "low" as const,
+          systemPrompt: "Explore.",
+          messages: [],
+          tokenUsage: { promptTokens: 10, completionTokens: 5, totalTokens: 15, lastPromptTokens: 10 },
+          summary: "Explored CLI files.",
+          updatedAt: "2026-12-05T21:15:00Z",
+        },
+      ],
+    };
+
+    const out = makeMemoryStdout();
+
+    const viaSelect = await handleSlashCommand("/agents", {
+      session: sessionWithSubs,
+      contextWindowTokens: 1000,
+      sessionStore: store,
+      stdout: out.stream,
+      ask: async () => "2",
+    });
+    expect(viaSelect.session.activeAgentId).toBe("sub_1");
+
+    const back = await handleSlashCommand("/back", {
+      session: viaSelect.session,
+      contextWindowTokens: 1000,
+      sessionStore: store,
+      stdout: out.stream,
+    });
+    expect(back.session.activeAgentId).toBeNull();
+
+    const directByName = await handleSlashCommand("/agent explorer", {
+      session: back.session,
+      contextWindowTokens: 1000,
+      sessionStore: store,
+      stdout: out.stream,
+    });
+    expect(directByName.session.activeAgentId).toBe("sub_1");
+
+    const toMain = await handleSlashCommand("/agent main", {
+      session: directByName.session,
+      contextWindowTokens: 1000,
+      sessionStore: store,
+      stdout: out.stream,
+    });
+    expect(toMain.session.activeAgentId).toBeNull();
+  });
+
+  it("supports /mode directly and via interactive select mode", async () => {
+    const store = new FakeSessionStore();
+    const s = makeSession();
+    const out = makeMemoryStdout();
+
+    const selected = await handleSlashCommand("/mode", {
+      session: s,
+      contextWindowTokens: 1000,
+      sessionStore: store,
+      stdout: out.stream,
+      ask: async () => "2",
+    });
+    expect(selected.session.permissionMode).toBe("auto-edit");
+
+    const direct = await handleSlashCommand("/mode autonomous", {
+      session: selected.session,
+      contextWindowTokens: 1000,
+      sessionStore: store,
+      stdout: out.stream,
+    });
+    expect(direct.session.permissionMode).toBe("autonomous");
   });
 });

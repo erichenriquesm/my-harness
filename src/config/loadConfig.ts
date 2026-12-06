@@ -2,9 +2,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { MissingConfigError } from "../core/errors.ts";
-import type { HarnessConfig, ReasoningEffort } from "../core/types.ts";
+import type { HarnessConfig, PermissionMode, ReasoningEffort } from "../core/types.ts";
 
 const VALID_REASONING = new Set<ReasoningEffort>(["off", "low", "medium", "high", "auto"]);
+const VALID_PERMISSION_MODES = new Set<PermissionMode>(["ask", "auto-edit", "autonomous"]);
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 1_000_000;
 const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_ITERATIONS = 25;
@@ -23,12 +24,14 @@ export interface LoadConfigOptions {
   readonly providerOverride?: string;
   readonly modelOverride?: string;
   readonly reasoningOverride?: string;
+  readonly permissionModeOverride?: string;
 }
 
 interface RawUserConfig {
   readonly provider?: string;
   readonly model?: string;
   readonly reasoningEffort?: ReasoningEffort;
+  readonly permissionMode?: PermissionMode;
   readonly contextWindowTokens?: number;
   readonly commandTimeoutMs?: number;
   readonly maxIterations?: number;
@@ -37,6 +40,11 @@ interface RawUserConfig {
 function parseReasoningEffort(value: unknown): ReasoningEffort | undefined {
   if (typeof value !== "string") return undefined;
   return VALID_REASONING.has(value as ReasoningEffort) ? (value as ReasoningEffort) : undefined;
+}
+
+function parsePermissionMode(value: unknown): PermissionMode | undefined {
+  if (typeof value !== "string") return undefined;
+  return VALID_PERMISSION_MODES.has(value as PermissionMode) ? (value as PermissionMode) : undefined;
 }
 
 function parsePositiveInt(value: unknown): number | undefined {
@@ -60,6 +68,7 @@ async function readUserConfigFile(configPath: string): Promise<RawUserConfig> {
       provider: typeof record.provider === "string" ? record.provider.trim().toLowerCase() : undefined,
       model: typeof record.model === "string" ? record.model.trim() : undefined,
       reasoningEffort: parseReasoningEffort(record.reasoningEffort),
+      permissionMode: parsePermissionMode(record.permissionMode),
       contextWindowTokens: parsePositiveInt(record.contextWindowTokens),
       commandTimeoutMs: parsePositiveInt(record.commandTimeoutMs),
       maxIterations: parsePositiveInt(record.maxIterations),
@@ -108,6 +117,12 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<Harne
     userConfig.reasoningEffort ??
     "auto";
 
+  const permissionMode =
+    parsePermissionMode(options.permissionModeOverride) ??
+    parsePermissionMode(env.HARNESS_PERMISSION_MODE) ??
+    userConfig.permissionMode ??
+    "ask";
+
   const contextWindowTokens =
     parsePositiveInt(env.HARNESS_CONTEXT_WINDOW) ??
     userConfig.contextWindowTokens ??
@@ -128,6 +143,7 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<Harne
     apiKey,
     model,
     reasoningEffort,
+    permissionMode,
     contextWindowTokens,
     commandTimeoutMs,
     maxIterations,

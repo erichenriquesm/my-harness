@@ -10,6 +10,8 @@ import type {
   Message,
   ProjectInstructions,
   Session,
+  SubagentTaskInput,
+  SubagentTaskOutput,
   TaskPlan,
   ToolCall,
   ToolResult,
@@ -33,6 +35,21 @@ export interface RunAgentTurnInput {
   readonly maxIterations: number;
   readonly gitBranch?: string;
   readonly projectInstructions?: ProjectInstructions;
+  readonly depth?: number;
+  readonly maxDepth?: number;
+  readonly maxConcurrency?: number;
+  readonly systemPromptOverride?: string;
+  readonly agentId?: string;
+  readonly agentName?: string;
+  readonly agentLabel?: string;
+  readonly parentAgentId?: string;
+  readonly disableSessionPersistence?: boolean;
+  readonly runSubagents?: (
+    tasks: readonly SubagentTaskInput[],
+    getSession: () => Session,
+    updateSession: (updater: (session: Session) => Session) => void,
+    signal?: AbortSignal,
+  ) => Promise<readonly SubagentTaskOutput[]>;
 }
 
 export interface RunAgentTurnDeps {
@@ -61,13 +78,16 @@ function ensureSystemMessage(
   deps: RunAgentTurnDeps,
   gitBranch?: string,
   projectInstructions?: ProjectInstructions,
+  systemPromptOverride?: string,
 ): Message[] {
-  const systemContent = buildSystemPrompt({
-    repoRoot: session.repoRoot,
-    plan: session.plan,
-    gitBranch,
-    projectInstructions,
-  });
+  const systemContent =
+    systemPromptOverride ??
+    buildSystemPrompt({
+      repoRoot: session.repoRoot,
+      plan: session.plan,
+      gitBranch,
+      projectInstructions,
+    });
   const first = messages[0];
   if (first && first.role === "system") {
     return [{ ...first, content: systemContent }, ...messages.slice(1)];
@@ -118,24 +138,44 @@ async function streamModelTurn(
   return completed;
 }
 
+interface ToolCallRuntimeMeta {
+  readonly depth: number;
+  readonly maxDepth: number;
+  readonly maxConcurrency: number;
+  readonly agentId?: string;
+  readonly agentName?: string;
+  readonly agentLabel?: string;
+  readonly parentAgentId?: string;
+  readonly getSession: () => Session;
+  readonly updateSession: (updater: (session: Session) => Session) => void;
+  readonly runSubagents?: (tasks: readonly SubagentTaskInput[]) => Promise<readonly SubagentTaskOutput[]>;
+  readonly sessionApprovedTools: Set<string>;
+}
+
 async function executeSingleToolCall(
   call: ToolCall,
   session: Session,
   deps: RunAgentTurnDeps,
   onPlanUpdated: (plan: TaskPlan) => void,
+  meta: ToolCallRuntimeMeta,
   signal?: AbortSignal,
 ): Promise<ToolResult> {
   const startedAt = deps.clock.now().getTime();
-  const permission = evaluatePermission(call.name, call.args, session.repoRoot);
+  const mode = session.permissionMode ?? "ask";
+  const permission = evaluatePermission(call.name, call.args, session.repoRoot, mode);
   let decision: AuditDecision = "auto_allowed";
 
-  if (permission.outcome === "require_confirmation") {
+  const alreadyApprovedForSession =
+    !permission.isDestructive && meta.sessionApprovedTools.has(call.name);
+
+  if (permission.outcome === "require_confirmation" && !alreadyApprovedForSession) {
     const reason = permission.reason ?? "Sensitive operation requires approval";
     const preview = permission.commandPreview ?? call.name;
     const response = await deps.approvalPrompter.requestApproval({
       toolName: call.name,
       reason,
       commandPreview: preview,
+      agentLabel: meta.agentLabel,
     });
 
     if (response === "deny") {
@@ -148,6 +188,9 @@ async function executeSingleToolCall(
         summary: preview,
         decision,
         ok: false,
+        agentId: meta.agentId,
+        agentName: meta.agentName,
+        parentAgentId: meta.parentAgentId,
       });
       return {
         toolCallId: call.id,
@@ -155,6 +198,10 @@ async function executeSingleToolCall(
         ok: false,
         output: `PERMISSION_DENIED: User denied "${preview}" (${reason}).`,
       };
+    }
+
+    if (response === "approve_session" && !permission.isDestructive) {
+      meta.sessionApprovedTools.add(call.name);
     }
 
     decision = "approved";
@@ -166,6 +213,9 @@ async function executeSingleToolCall(
       summary: preview,
       decision,
       ok: true,
+      agentId: meta.agentId,
+      agentName: meta.agentName,
+      parentAgentId: meta.parentAgentId,
     });
   }
 
@@ -187,6 +237,12 @@ async function executeSingleToolCall(
       repoRoot: session.repoRoot,
       signal,
       onPlanUpdated,
+      depth: meta.depth,
+      maxDepth: meta.maxDepth,
+      maxConcurrency: meta.maxConcurrency,
+      getSession: meta.getSession,
+      updateSession: meta.updateSession,
+      runSubagents: meta.runSubagents,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -208,6 +264,9 @@ async function executeSingleToolCall(
     decision,
     ok: result.ok,
     durationMs,
+    agentId: meta.agentId,
+    agentName: meta.agentName,
+    parentAgentId: meta.parentAgentId,
   });
 
   deps.uiRenderer.onToolResult?.(result);
@@ -226,6 +285,12 @@ export async function runAgentTurn(
     createdAt: deps.clock.now().toISOString(),
   };
 
+  const saveIfEnabled = async (sessionToSave: Session) => {
+    if (!input.disableSessionPersistence) {
+      await deps.sessionStore.save(sessionToSave);
+    }
+  };
+
   let currentSession: Session = {
     ...input.session,
     messages: ensureSystemMessage(
@@ -234,16 +299,18 @@ export async function runAgentTurn(
       deps,
       input.gitBranch,
       input.projectInstructions,
+      input.systemPromptOverride,
     ),
     updatedAt: deps.clock.now().toISOString(),
   };
 
   let lastText = "";
   let truncated = false;
+  const sessionApprovedTools = new Set<string>();
 
   for (let iteration = 0; iteration < input.maxIterations; iteration++) {
     if (signal?.aborted) {
-      await deps.sessionStore.save(currentSession);
+      await saveIfEnabled(currentSession);
       return { session: currentSession, finalText: lastText, aborted: true, truncated };
     }
 
@@ -276,12 +343,12 @@ export async function runAgentTurn(
       turn = await streamModelTurn(currentSession, currentSession.messages, deps, signal);
     } catch (error) {
       if (signal?.aborted) {
-        await deps.sessionStore.save(currentSession);
+        await saveIfEnabled(currentSession);
         return { session: currentSession, finalText: lastText, aborted: true, truncated };
       }
 
       if (!(error instanceof ContextLengthExceededError)) {
-        await deps.sessionStore.save(currentSession);
+        await saveIfEnabled(currentSession);
         throw error;
       }
 
@@ -299,7 +366,7 @@ export async function runAgentTurn(
         signal,
       );
       if (!reactive.compacted) {
-        await deps.sessionStore.save(currentSession);
+        await saveIfEnabled(currentSession);
         throw error;
       }
       currentSession = { ...currentSession, messages: reactive.messages };
@@ -353,14 +420,14 @@ export async function runAgentTurn(
         truncated = true;
         deps.uiRenderer.onWarning?.("Response truncated due to MAX_TOKENS. Ask to continue if needed.");
       }
-      await deps.sessionStore.save(currentSession);
+      await saveIfEnabled(currentSession);
       return { session: currentSession, finalText: lastText, aborted: false, truncated };
     }
 
     const toolMessages: Message[] = [];
     for (const call of turn.toolCalls) {
       if (signal?.aborted) {
-        await deps.sessionStore.save(currentSession);
+        await saveIfEnabled(currentSession);
         return { session: currentSession, finalText: lastText, aborted: true, truncated };
       }
 
@@ -378,9 +445,35 @@ export async function runAgentTurn(
               deps,
               input.gitBranch,
               input.projectInstructions,
+              input.systemPromptOverride,
             ),
           };
           deps.uiRenderer.onPlanUpdated?.(updatedPlan);
+        },
+        {
+          depth: input.depth ?? 0,
+          maxDepth: input.maxDepth ?? 1,
+          maxConcurrency: input.maxConcurrency ?? 3,
+          agentId: input.agentId,
+          agentName: input.agentName,
+          agentLabel: input.agentLabel,
+          parentAgentId: input.parentAgentId,
+          getSession: () => currentSession,
+          updateSession: (updater) => {
+            currentSession = updater(currentSession);
+          },
+          runSubagents: input.runSubagents
+            ? (tasks) =>
+                input.runSubagents!(
+                  tasks,
+                  () => currentSession,
+                  (updater) => {
+                    currentSession = updater(currentSession);
+                  },
+                  signal,
+                )
+            : undefined,
+          sessionApprovedTools,
         },
         signal,
       );
@@ -401,6 +494,6 @@ export async function runAgentTurn(
     };
   }
 
-  await deps.sessionStore.save(currentSession);
+  await saveIfEnabled(currentSession);
   throw new MaxIterationsReachedError(input.maxIterations);
 }

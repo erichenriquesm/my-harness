@@ -324,4 +324,65 @@ describe("TU-05 / TU-06 / TU-09 / TU-10: runAgentTurn", () => {
     expect(res.session.messages.some((m) => m.content.includes("Tool execution error: boom failed"))).toBe(true);
     expect(res.session.messages.some((m) => m.content.includes("Unknown tool: missingTool"))).toBe(true);
   });
+
+  it("caches 'approve_session' for non-destructive commands while still prompting for destructive ones", async () => {
+    const runCmd = new FakeToolExecutor("runCommand", async (args) => ({
+      toolCallId: "",
+      toolName: "runCommand",
+      ok: true,
+      output: `ran ${String(args.command)}`,
+    }));
+
+    const requests: string[] = [];
+    const prompter = {
+      async requestApproval(req: { commandPreview: string }) {
+        requests.push(req.commandPreview);
+        return req.commandPreview.includes("git push") ? ("deny" as const) : ("approve_session" as const);
+      },
+    };
+
+    const llm = new FakeLlmProvider([
+      async () => [
+        {
+          type: "turn_complete",
+          content: "",
+          toolCalls: [
+            { id: "tc1", name: "runCommand", args: { command: "bun test" } },
+            { id: "tc2", name: "runCommand", args: { command: "bun run typecheck" } },
+            { id: "tc3", name: "runCommand", args: { command: "git push origin main" } },
+          ],
+          finishReason: "TOOL_CALLS",
+          usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30 },
+        },
+      ],
+      async () => [
+        {
+          type: "turn_complete",
+          content: "Finished.",
+          toolCalls: [],
+          finishReason: "STOP",
+          usage: { promptTokens: 40, completionTokens: 10, totalTokens: 50 },
+        },
+      ],
+    ]);
+
+    const res = await runAgentTurn(
+      { session: makeSession(), userPrompt: "Validate and push", contextWindowTokens: 10000, maxIterations: 5 },
+      {
+        llmProvider: llm,
+        toolRegistry: new FakeToolRegistry([runCmd]),
+        approvalPrompter: prompter,
+        sessionStore: new FakeSessionStore(),
+        auditLogger: new FakeAuditLogger(),
+        uiRenderer: new FakeUiRenderer(),
+        clock: new FakeClock(),
+        idGenerator: new FakeIdGenerator(),
+      },
+    );
+
+    expect(res.finalText).toBe("Finished.");
+    // Asked for "bun test" (approve_session), skipped "bun run typecheck", still asked for "git push"
+    expect(requests).toEqual(["bun test", "git push origin main"]);
+    expect(runCmd.calls.length).toBe(2);
+  });
 });

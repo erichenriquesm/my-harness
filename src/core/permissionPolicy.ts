@@ -1,4 +1,4 @@
-import type { PermissionDecision } from "./types.ts";
+import type { PermissionDecision, PermissionMode } from "./types.ts";
 import { isInsideWorkspace } from "./workspacePath.ts";
 
 const PATH_TOOLS = new Set([
@@ -10,6 +10,9 @@ const PATH_TOOLS = new Set([
   "editFile",
   "applyPatch",
 ]);
+
+const WRITE_TOOLS = new Set(["writeFile", "editFile", "applyPatch"]);
+const READ_ONLY_GIT_ACTIONS = new Set(["status", "diff", "log", "branch"]);
 
 const DESTRUCTIVE_SHELL_PATTERNS: readonly { readonly pattern: RegExp; readonly reason: string }[] = [
   { pattern: /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|--recursive\s+--force|--force\s+--recursive)\b/, reason: "Recursive forced deletion (rm -rf)" },
@@ -38,12 +41,13 @@ function splitCommandSegments(command: string): string[] {
     .filter((segment) => segment.length > 0);
 }
 
-function checkShellCommand(command: string): PermissionDecision {
+function checkShellCommand(command: string, mode: PermissionMode): PermissionDecision {
   if (/`[^`]+`|\$\([^)]+\)/.test(command)) {
     return {
       outcome: "require_confirmation",
       reason: "Command contains subshell evaluation",
       commandPreview: command,
+      isDestructive: true,
     };
   }
 
@@ -54,15 +58,24 @@ function checkShellCommand(command: string): PermissionDecision {
           outcome: "require_confirmation",
           reason: rule.reason,
           commandPreview: command,
+          isDestructive: true,
         };
       }
     }
   }
 
+  if (mode !== "autonomous") {
+    return {
+      outcome: "require_confirmation",
+      reason: `Shell command execution (mode: ${mode})`,
+      commandPreview: command,
+    };
+  }
+
   return { outcome: "allow" };
 }
 
-function checkGitTool(args: Record<string, unknown>): PermissionDecision {
+function checkGitTool(args: Record<string, unknown>, mode: PermissionMode): PermissionDecision {
   const action = typeof args.action === "string" ? args.action : "";
   const extraArgs = Array.isArray(args.args)
     ? args.args.filter((item): item is string => typeof item === "string")
@@ -70,19 +83,23 @@ function checkGitTool(args: Record<string, unknown>): PermissionDecision {
   const preview = `git ${action} ${extraArgs.join(" ")}`.trim();
 
   if (action === "reset" && extraArgs.includes("--hard")) {
-    return { outcome: "require_confirmation", reason: "Destructive git reset --hard", commandPreview: preview };
+    return { outcome: "require_confirmation", reason: "Destructive git reset --hard", commandPreview: preview, isDestructive: true };
   }
 
   if (action === "branch" && extraArgs.includes("-D")) {
-    return { outcome: "require_confirmation", reason: "Forced branch deletion (git branch -D)", commandPreview: preview };
+    return { outcome: "require_confirmation", reason: "Forced branch deletion (git branch -D)", commandPreview: preview, isDestructive: true };
   }
 
   const mappedReason = DESTRUCTIVE_GIT_SUBCOMMANDS.get(action);
   if (mappedReason) {
-    return { outcome: "require_confirmation", reason: mappedReason, commandPreview: preview };
+    return { outcome: "require_confirmation", reason: mappedReason, commandPreview: preview, isDestructive: true };
   }
 
-  return checkShellCommand(preview);
+  if (READ_ONLY_GIT_ACTIONS.has(action)) {
+    return { outcome: "allow" };
+  }
+
+  return checkShellCommand(preview, mode);
 }
 
 /**
@@ -92,6 +109,7 @@ export function evaluatePermission(
   toolName: string,
   args: Record<string, unknown>,
   repoRoot: string,
+  mode: PermissionMode = "ask",
 ): PermissionDecision {
   if (PATH_TOOLS.has(toolName)) {
     const rawPath = typeof args.path === "string" ? args.path : ".";
@@ -100,18 +118,28 @@ export function evaluatePermission(
         outcome: "require_confirmation",
         reason: `Access outside workspace root (${repoRoot})`,
         commandPreview: `${toolName}: ${rawPath}`,
+        isDestructive: true,
       };
     }
+
+    if (WRITE_TOOLS.has(toolName) && mode === "ask") {
+      return {
+        outcome: "require_confirmation",
+        reason: `File modification (${toolName}) in ask mode`,
+        commandPreview: `${toolName}: ${rawPath}`,
+      };
+    }
+
     return { outcome: "allow" };
   }
 
   if (toolName === "runCommand") {
     const command = typeof args.command === "string" ? args.command : "";
-    return checkShellCommand(command);
+    return checkShellCommand(command, mode);
   }
 
   if (toolName === "gitTool") {
-    return checkGitTool(args);
+    return checkGitTool(args, mode);
   }
 
   return { outcome: "allow" };

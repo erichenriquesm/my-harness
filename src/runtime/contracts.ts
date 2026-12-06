@@ -26,7 +26,7 @@ export interface ToolRegistry {
 }
 
 export interface ApprovalPrompter {
-  requestApproval(request: ApprovalRequest): Promise<"approve" | "deny">;
+  requestApproval(request: ApprovalRequest): Promise<"approve" | "approve_session" | "deny">;
 }
 
 export interface SessionStore {
@@ -48,6 +48,9 @@ export interface UiRenderer {
   onToolResult?(result: ToolResult): void;
   onPlanUpdated?(plan: TaskPlan): void;
   onWarning?(message: string): void;
+  onSubagentStart?(subagentId: string, agentName: string, role: string): void;
+  onSubagentProgress?(subagentId: string, agentName: string, message: string): void;
+  onSubagentEnd?(subagentId: string, agentName: string, status: string, durationMs: number): void;
 }
 
 export interface Clock {

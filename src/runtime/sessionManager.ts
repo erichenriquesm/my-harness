@@ -1,11 +1,12 @@
 import { HarnessError } from "../core/errors.ts";
-import type { ReasoningEffort, Session, SessionSummary } from "../core/types.ts";
+import type { PermissionMode, ReasoningEffort, Session, SessionSummary } from "../core/types.ts";
 import type { Clock, IdGenerator, SessionStore } from "./contracts.ts";
 
 export interface OpenSessionInput {
   readonly repoRoot: string;
   readonly model: string;
   readonly reasoningEffort: ReasoningEffort;
+  readonly permissionMode?: PermissionMode;
   readonly continueLatest?: boolean;
   readonly resumeSessionId?: string;
 }
@@ -44,6 +45,7 @@ export async function openOrCreateSession(
     repoRoot: input.repoRoot,
     model: input.model,
     reasoningEffort: input.reasoningEffort,
+    permissionMode: input.permissionMode ?? "ask",
     messages: [],
     plan: null,
     tokenUsage: {

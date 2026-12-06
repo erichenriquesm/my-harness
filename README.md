@@ -107,6 +107,7 @@ bun run start -- --non-interactive "rode os testes e corrija falhas"
 | `--provider <name>` | Seleciona o adapter de LLM (padrão: `gemini`) |
 | `--model <id>` | Sobrescreve o modelo configurado |
 | `--reasoning <level>` | Define o nível de raciocínio (`off \| low \| medium \| high \| auto`) |
+| `--permission-mode <mode>` | Define o nível de permissão (`ask` [padrão] \| `auto-edit` \| `autonomous`) |
 | `--non-interactive` | Recusa automaticamente operações sensíveis sem prompt |
 | `--help`, `-h` | Exibe a ajuda |
 
@@ -120,7 +121,11 @@ bun run start -- --non-interactive "rode os testes e corrija falhas"
 | `/model <id>` | Troca diretamente para o modelo informado sem perder o histórico da sessão |
 | `/reasoning` | Abre o **menu interativo (select)** para escolher o nível (`off`, `low`, `medium`, `high`, `auto`) |
 | `/reasoning <nível>` | Altera diretamente o nível de *reasoning* para os próximos turnos |
+| `/mode [nível]` | Altera o nível de permissão (`ask`, `auto-edit`, `autonomous`; abre *select* se omitido) |
 | `/plan` | Exibe o plano de tarefas atual criado pelo agente |
+| `/agents` | Lista e alterna entre o coordenador (`main`) e subagentes da sessão (*select* interativo) |
+| `/agent <id\|nome\|main>` | Entra diretamente no contexto de um subagente ou volta ao coordenador (`main`) |
+| `/back` | Atalho para retornar o foco ao coordenador principal (`main`) |
 | `/status` | Mostra sessão ativa, repositório, modelo, reasoning e uso de tokens (% da janela) |
 | `/sessions` | Lista as sessões salvas para o repositório atual |
 | `/resume [session id]` | Retoma uma sessão salva dentro do REPL (abre *select* interativo se omitido) |
@@ -140,10 +145,14 @@ bun run start -- --non-interactive "rode os testes e corrija falhas"
 - **Terminal e validações:** `runCommand` (executa testes, lint, build e scripts no diretório do repositório com timeout e truncamento > 16 KB).
 - **Git:** `gitTool` (`status`, `diff`, `log`, `branch`, `add`, `commit` e operações remotas/destrutivas protegidas).
 - **Planejamento:** `updatePlan` para quebrar tarefas complexas em etapas (`pending`, `in_progress`, `completed`, `failed`).
+- **Subagentes e Orquestração:** `defineAgent` (cria especialistas sob demanda com `allowedTools` e modelo/reasoning próprios), `invokeAgent` e `orchestrateAgents` (execução sequencial ou paralela limitada a 3 simultâneos). Use `/agents`, `/agent` e `/back` para transitar entre o coordenador e qualquer subagente no REPL.
 
 ### Segurança, Permissões e Auditoria
-- **Autonomia segura:** leitura, busca, edição dentro do repositório, testes locais e consultas Git rodam sem interromper o fluxo.
-- **Confirmação obrigatória:** comandos destrutivos (`rm -rf`, `git reset --hard`, `git clean -f`, subshells suspeitas, comandos encadeados com `&&`/`;`), `git push` e acessos fora do repositório exigem aprovação explícita (`y/N`) — e são bloqueados automaticamente em `--non-interactive`.
+- **Modos de permissão (`--permission-mode` / `/mode`):**
+  - **`ask` *(padrão)*:** leitura e busca são livres no workspace; edições de arquivo e comandos de shell pedem confirmação humana (`[y]es / [a]lways this session / [N]o`), sempre exibindo uma nota lembrando como trocar o nível via `/mode`.
+  - **`auto-edit`:** edições dentro do repositório rodam automaticamente; comandos de shell e ações sensíveis pedem confirmação.
+  - **`autonomous`:** leitura, edições locais e comandos locais seguros rodam automaticamente; apenas ações destrutivas/remotas pedem confirmação.
+- **Confirmação obrigatória em todos os modos:** comandos destrutivos (`rm -rf`, `git reset --hard`, `git clean -f`, subshells suspeitas, comandos encadeados com `&&`/`;`), `git push` e acessos fora do repositório exigem aprovação explícita (e são bloqueados em `--non-interactive`).
 - **Sessões e logs globais:** salvos em `~/.harness/sessions/` e `~/.harness/logs/` indexados por repositório, com redação automática de chaves de API e tokens.
 
 ### Arquitetura e Testes

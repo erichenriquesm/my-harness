@@ -8,8 +8,10 @@ export type HarnessErrorCode =
   | "LLM_QUOTA_EXCEEDED"
   | "CONTEXT_LENGTH_EXCEEDED"
   | "MAX_ITERATIONS_REACHED"
+  | "MAX_DEPTH_REACHED"
   | "INVALID_TOOL_ARGS"
-  | "SESSION_NOT_FOUND";
+  | "SESSION_NOT_FOUND"
+  | "SUBAGENT_NOT_FOUND";
 
 export class HarnessError extends Error {
   readonly code: HarnessErrorCode;
@@ -42,6 +44,12 @@ export class PermissionDeniedError extends HarnessError {
 export class MaxIterationsReachedError extends HarnessError {
   constructor(maxIterations: number) {
     super("MAX_ITERATIONS_REACHED", `Agent loop reached maximum of ${maxIterations} iterations.`);
+  }
+}
+
+export class MaxDepthReachedError extends HarnessError {
+  constructor(maxDepth: number) {
+    super("MAX_DEPTH_REACHED", `Subagent delegation depth limit (${maxDepth}) reached.`);
   }
 }
 

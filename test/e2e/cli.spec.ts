@@ -127,6 +127,7 @@ describe("E2E-01 / E2E-02 / E2E-03: Coding Harness CLI", () => {
       env: {
         GEMINI_API_KEY: "AIzaFakeKey1234567890",
         HARNESS_MODEL: "gemini-2.5-flash",
+        HARNESS_PERMISSION_MODE: "autonomous",
         HARNESS_HOME: home,
         NO_COLOR: "1",
       },

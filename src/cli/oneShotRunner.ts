@@ -1,4 +1,4 @@
-import type { ProjectInstructions, Session } from "../core/types.ts";
+import type { ProjectInstructions, Session, SubagentTaskInput, SubagentTaskOutput } from "../core/types.ts";
 import { type RunAgentTurnDeps, runAgentTurn } from "../runtime/runAgentTurn.ts";
 import type { TerminalRenderer } from "./terminalRenderer.ts";
 
@@ -11,6 +11,12 @@ export interface OneShotOptions {
   readonly projectInstructions?: ProjectInstructions;
   readonly renderer: TerminalRenderer;
   readonly deps: RunAgentTurnDeps;
+  readonly runSubagents?: (
+    tasks: readonly SubagentTaskInput[],
+    getSession: () => Session,
+    updateSession: (updater: (session: Session) => Session) => void,
+    signal?: AbortSignal,
+  ) => Promise<readonly SubagentTaskOutput[]>;
 }
 
 export async function runOneShot(options: OneShotOptions): Promise<number> {
@@ -27,6 +33,7 @@ export async function runOneShot(options: OneShotOptions): Promise<number> {
         maxIterations: options.maxIterations,
         gitBranch: options.gitBranch,
         projectInstructions: options.projectInstructions,
+        runSubagents: options.runSubagents,
       },
       options.deps,
       controller.signal,

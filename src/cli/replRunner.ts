@@ -1,8 +1,9 @@
 import readline from "node:readline";
 import readlinePromises from "node:readline/promises";
 import { buildSystemPrompt, estimateTextTokens } from "../core/systemPrompt.ts";
-import type { ProjectInstructions, Session } from "../core/types.ts";
+import type { ProjectInstructions, Session, SubagentRun, SubagentTaskInput, SubagentTaskOutput } from "../core/types.ts";
 import { type RunAgentTurnDeps, runAgentTurn } from "../runtime/runAgentTurn.ts";
+import { ScopedToolRegistry } from "../tools/scopedToolRegistry.ts";
 import { filterSlashCommands, handleSlashCommand, SLASH_COMMANDS } from "./slashCommands.ts";
 import type { TerminalRenderer } from "./terminalRenderer.ts";
 
@@ -14,6 +15,12 @@ export interface ReplOptions {
   readonly projectInstructions?: ProjectInstructions;
   readonly renderer: TerminalRenderer;
   readonly deps: RunAgentTurnDeps;
+  readonly runSubagents?: (
+    tasks: readonly SubagentTaskInput[],
+    getSession: () => Session,
+    updateSession: (updater: (session: Session) => Session) => void,
+    signal?: AbortSignal,
+  ) => Promise<readonly SubagentTaskOutput[]>;
 }
 
 export function formatContextSummary(
@@ -68,7 +75,7 @@ export function formatReplWelcome(
     "",
     `${border}╭─── ${accent}my-harness${reset}${border} ───────────────────────────────────────────╮${reset}`,
     `${border}│${reset} ${dim}Session:${reset}   ${session.id}`,
-    `${border}│${reset} ${dim}Model:${reset}     ${session.model} ${dim}(reasoning: ${session.reasoningEffort})${reset}`,
+    `${border}│${reset} ${dim}Model:${reset}     ${session.model} ${dim}(reasoning: ${session.reasoningEffort} · mode: ${session.permissionMode ?? "ask"})${reset}`,
     `${border}│${reset} ${dim}Context:${reset}   ${contextText}`,
     `${border}│${reset} ${dim}Workspace:${reset} ${session.repoRoot}${dim}${branchSuffix}${reset}`,
   ];
@@ -158,9 +165,16 @@ export async function runRepl(options: ReplOptions): Promise<void> {
   try {
     while (true) {
       suggestingEnabled = true;
+      const focusedSubagent = currentSession.activeAgentId
+        ? (currentSession.subagents ?? []).find((s) => s.id === currentSession.activeAgentId)
+        : undefined;
+      const promptPrefix = focusedSubagent
+        ? `[agent:${focusedSubagent.agentName} (${focusedSubagent.id})] > `
+        : "> ";
+
       let line: string;
       try {
-        line = await rl.question("> ");
+        line = await rl.question(promptPrefix);
       } catch {
         break;
       }
@@ -186,6 +200,64 @@ export async function runRepl(options: ReplOptions): Promise<void> {
 
       activeController = new AbortController();
       try {
+        if (focusedSubagent) {
+          const subSession: Session = {
+            id: currentSession.id,
+            repoRoot: currentSession.repoRoot,
+            model: focusedSubagent.model,
+            reasoningEffort: focusedSubagent.reasoningEffort,
+            permissionMode: currentSession.permissionMode ?? "ask",
+            messages: focusedSubagent.messages,
+            plan: null,
+            tokenUsage: focusedSubagent.tokenUsage,
+            updatedAt: focusedSubagent.updatedAt,
+          };
+          const scopedRegistry = new ScopedToolRegistry(options.deps.toolRegistry, {
+            allowedTools: focusedSubagent.allowedTools,
+            depth: focusedSubagent.depth,
+            maxDepth: focusedSubagent.depth,
+          });
+          const subResult = await runAgentTurn(
+            {
+              session: subSession,
+              userPrompt: trimmed,
+              contextWindowTokens: options.contextWindowTokens,
+              maxIterations: options.maxIterations,
+              systemPromptOverride: focusedSubagent.systemPrompt,
+              depth: focusedSubagent.depth,
+              maxDepth: focusedSubagent.depth,
+              agentId: focusedSubagent.id,
+              agentName: focusedSubagent.agentName,
+              agentLabel: `agent:${focusedSubagent.agentName} (${focusedSubagent.id})`,
+              parentAgentId: "main",
+              disableSessionPersistence: true,
+            },
+            { ...options.deps, toolRegistry: scopedRegistry },
+            activeController.signal,
+          );
+          const updatedSub: SubagentRun = {
+            ...focusedSubagent,
+            status: subResult.aborted ? "aborted" : "completed",
+            messages: subResult.session.messages,
+            tokenUsage: subResult.session.tokenUsage,
+            summary: subResult.finalText,
+            updatedAt: options.deps.clock.now().toISOString(),
+          };
+          currentSession = {
+            ...currentSession,
+            subagents: (currentSession.subagents ?? []).map((s) => (s.id === updatedSub.id ? updatedSub : s)),
+            updatedAt: updatedSub.updatedAt,
+          };
+          await options.deps.sessionStore.save(currentSession);
+          options.renderer.finishTurn();
+          const subCtx = formatContextSummary(
+            updatedSub.tokenUsage.lastPromptTokens,
+            options.contextWindowTokens,
+          );
+          stdout.write(`${dim}[agent:${updatedSub.agentName} context: ${subCtx}]${reset}\n\n`);
+          continue;
+        }
+
         const result = await runAgentTurn(
           {
             session: currentSession,
@@ -194,6 +266,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
             maxIterations: options.maxIterations,
             gitBranch: options.gitBranch,
             projectInstructions: options.projectInstructions,
+            runSubagents: options.runSubagents,
           },
           options.deps,
           activeController.signal,

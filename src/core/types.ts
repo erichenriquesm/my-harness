@@ -45,15 +45,69 @@ export interface TokenUsage {
   readonly lastPromptTokens: number;
 }
 
+export type SubagentStatus = "running" | "completed" | "failed" | "aborted";
+
+export interface AgentDefinition {
+  readonly name: string;
+  readonly description: string;
+  readonly systemPrompt: string;
+  readonly allowedTools?: readonly string[];
+  readonly model?: string;
+  readonly reasoningEffort?: ReasoningEffort;
+}
+
+export interface SubagentRun {
+  readonly id: string;
+  readonly agentName: string;
+  readonly role: string;
+  readonly depth: number;
+  readonly status: SubagentStatus;
+  readonly model: string;
+  readonly reasoningEffort: ReasoningEffort;
+  readonly systemPrompt: string;
+  readonly allowedTools?: readonly string[];
+  readonly messages: readonly Message[];
+  readonly tokenUsage: TokenUsage;
+  readonly summary?: string;
+  readonly error?: string;
+  readonly updatedAt: string;
+}
+
+export interface SubagentTaskInput {
+  readonly agentName?: string;
+  readonly role?: string;
+  readonly systemPrompt?: string;
+  readonly prompt: string;
+  readonly allowedTools?: readonly string[];
+  readonly model?: string;
+  readonly reasoningEffort?: ReasoningEffort;
+  readonly resumeSubagentId?: string;
+}
+
+export interface SubagentTaskOutput {
+  readonly subagentId: string;
+  readonly agentName: string;
+  readonly status: SubagentStatus;
+  readonly summary: string;
+  readonly error?: string;
+  readonly tokenUsage: TokenUsage;
+}
+
+export type PermissionMode = "ask" | "auto-edit" | "autonomous";
+
 export interface Session {
   readonly id: string;
   readonly repoRoot: string;
   readonly model: string;
   readonly reasoningEffort: ReasoningEffort;
+  readonly permissionMode?: PermissionMode;
   readonly messages: readonly Message[];
   readonly plan: TaskPlan | null;
   readonly tokenUsage: TokenUsage;
   readonly updatedAt: string;
+  readonly agentDefinitions?: readonly AgentDefinition[];
+  readonly subagents?: readonly SubagentRun[];
+  readonly activeAgentId?: string | null;
 }
 
 export interface SessionSummary {
@@ -74,6 +128,12 @@ export interface ToolExecutionContext {
   readonly repoRoot: string;
   readonly signal?: AbortSignal;
   readonly onPlanUpdated?: (plan: TaskPlan) => void;
+  readonly depth?: number;
+  readonly maxDepth?: number;
+  readonly maxConcurrency?: number;
+  readonly getSession?: () => Session;
+  readonly updateSession?: (updater: (session: Session) => Session) => void;
+  readonly runSubagents?: (tasks: readonly SubagentTaskInput[]) => Promise<readonly SubagentTaskOutput[]>;
 }
 
 export type PermissionOutcome = "allow" | "require_confirmation";
@@ -82,15 +142,25 @@ export interface PermissionDecision {
   readonly outcome: PermissionOutcome;
   readonly reason?: string;
   readonly commandPreview?: string;
+  readonly isDestructive?: boolean;
 }
 
 export interface ApprovalRequest {
   readonly toolName: string;
   readonly reason: string;
   readonly commandPreview: string;
+  readonly agentLabel?: string;
 }
 
-export type AuditEventType = "tool_call" | "approval" | "llm_turn" | "compaction" | "error";
+export type AuditEventType =
+  | "tool_call"
+  | "approval"
+  | "llm_turn"
+  | "compaction"
+  | "error"
+  | "subagent_define"
+  | "subagent_start"
+  | "subagent_end";
 
 export type AuditDecision = "auto_allowed" | "approved" | "denied";
 
@@ -103,6 +173,9 @@ export interface AuditLogEntry {
   readonly decision?: AuditDecision;
   readonly ok: boolean;
   readonly durationMs?: number;
+  readonly agentId?: string;
+  readonly agentName?: string;
+  readonly parentAgentId?: string;
 }
 
 export interface SkillSummary {
@@ -127,6 +200,7 @@ export interface HarnessConfig {
   readonly apiKey: string;
   readonly model: string;
   readonly reasoningEffort: ReasoningEffort;
+  readonly permissionMode: PermissionMode;
   readonly contextWindowTokens: number;
   readonly commandTimeoutMs: number;
   readonly maxIterations: number;
