@@ -14,6 +14,40 @@ export interface ReplOptions {
   readonly deps: RunAgentTurnDeps;
 }
 
+export function formatContextSummary(lastPromptTokens: number, contextWindowTokens: number): string {
+  const pct = contextWindowTokens > 0
+    ? ((lastPromptTokens / contextWindowTokens) * 100).toFixed(1)
+    : "0.0";
+  return `${lastPromptTokens.toLocaleString("en-US")} / ${contextWindowTokens.toLocaleString("en-US")} tokens (${pct}%)`;
+}
+
+export function formatReplWelcome(
+  session: Session,
+  contextWindowTokens: number,
+  gitBranch?: string,
+  useColor = true,
+): string {
+  const accent = useColor ? "\x1b[1;36m" : "";
+  const dim = useColor ? "\x1b[90m" : "";
+  const reset = useColor ? "\x1b[0m" : "";
+  const border = useColor ? "\x1b[36m" : "";
+
+  const branchSuffix = gitBranch ? ` (${gitBranch})` : "";
+  const contextText = formatContextSummary(session.tokenUsage.lastPromptTokens, contextWindowTokens);
+
+  return [
+    "",
+    `${border}╭─── ${accent}my-harness${reset}${border} ───────────────────────────────────────────╮${reset}`,
+    `${border}│${reset} ${dim}Session:${reset}   ${session.id}`,
+    `${border}│${reset} ${dim}Model:${reset}     ${session.model} ${dim}(reasoning: ${session.reasoningEffort})${reset}`,
+    `${border}│${reset} ${dim}Context:${reset}   ${contextText}`,
+    `${border}│${reset} ${dim}Workspace:${reset} ${session.repoRoot}${dim}${branchSuffix}${reset}`,
+    `${border}╰──────────────────────────────────────────────────────────────╯${reset}`,
+    `${dim}Type / for commands · /model to switch · /exit to quit${reset}`,
+    "",
+  ].join("\n");
+}
+
 function clearSuggestionsBelow(stdout: NodeJS.WriteStream): void {
   stdout.write("\x1b[s\n\x1b[J\x1b[u");
 }
@@ -32,8 +66,11 @@ function renderSuggestionsBelow(stdout: NodeJS.WriteStream, line: string): void 
 export async function runRepl(options: ReplOptions): Promise<void> {
   let currentSession = options.session;
   const stdout = process.stdout;
-  stdout.write(`my-harness (${currentSession.model} · reasoning=${currentSession.reasoningEffort})\n`);
-  stdout.write(`Workspace: ${currentSession.repoRoot}\nType / for commands or /exit to quit.\n\n`);
+  const useColor = !process.env.NO_COLOR;
+  const dim = useColor ? "\x1b[90m" : "";
+  const reset = useColor ? "\x1b[0m" : "";
+
+  stdout.write(`${formatReplWelcome(currentSession, options.contextWindowTokens, options.gitBranch, useColor)}\n`);
 
   const rl = readlinePromises.createInterface({
     input: process.stdin,
@@ -70,6 +107,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
 
   const onSigint = () => {
     if (activeController) {
+      options.renderer.clearTransient();
       activeController.abort();
       stdout.write("\n[interrupted]\n");
     }
@@ -120,10 +158,17 @@ export async function runRepl(options: ReplOptions): Promise<void> {
         );
         currentSession = result.session;
         options.renderer.finishTurn();
+        const contextSummary = formatContextSummary(
+          currentSession.tokenUsage.lastPromptTokens,
+          options.contextWindowTokens,
+        );
+        stdout.write(`${dim}[context: ${contextSummary}]${reset}\n\n`);
       } catch (error) {
+        options.renderer.clearTransient();
         const msg = error instanceof Error ? error.message : String(error);
         process.stderr.write(`\n[error] ${msg}\n`);
       } finally {
+        options.renderer.clearTransient();
         activeController = null;
       }
     }

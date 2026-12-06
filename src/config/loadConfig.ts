@@ -12,7 +12,9 @@ const DEFAULT_MAX_ITERATIONS = 25;
 const PROVIDER_API_KEY_ENV = new Map<string, string>([
   ["gemini", "GEMINI_API_KEY"],
   ["anthropic", "ANTHROPIC_API_KEY"],
+  ["claude", "ANTHROPIC_API_KEY"],
   ["openai", "OPENAI_API_KEY"],
+  ["gpt", "OPENAI_API_KEY"],
 ]);
 
 export interface LoadConfigOptions {

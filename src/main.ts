@@ -173,12 +173,20 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
     new GitTool(),
   ]);
 
+  const baseUrlByProvider = new Map<string, string | undefined>([
+    ["gemini", env.GEMINI_BASE_URL],
+    ["anthropic", env.ANTHROPIC_BASE_URL],
+    ["claude", env.ANTHROPIC_BASE_URL],
+    ["openai", env.OPENAI_BASE_URL],
+    ["gpt", env.OPENAI_BASE_URL],
+  ]);
+
   const llmProvider =
     overrides.llmProvider ??
     createLlmProvider({
       provider: config.provider,
       apiKey: config.apiKey,
-      baseUrl: env.GEMINI_BASE_URL,
+      baseUrl: baseUrlByProvider.get(config.provider),
       idGenerator,
     });
 

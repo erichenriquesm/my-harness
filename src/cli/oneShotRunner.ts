@@ -32,10 +32,12 @@ export async function runOneShot(options: OneShotOptions): Promise<number> {
     options.renderer.finishTurn();
     return result.aborted ? 130 : 0;
   } catch (error) {
+    options.renderer.clearTransient();
     const msg = error instanceof Error ? error.message : String(error);
     process.stderr.write(`[error] ${msg}\n`);
     return 1;
   } finally {
+    options.renderer.clearTransient();
     process.off("SIGINT", onSigint);
   }
 }

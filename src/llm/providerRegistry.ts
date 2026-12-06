@@ -1,6 +1,8 @@
 import { MissingConfigError } from "../core/errors.ts";
 import type { IdGenerator, LlmProvider } from "../runtime/contracts.ts";
+import { AnthropicLlmProvider } from "./anthropic/anthropicProvider.ts";
 import { GeminiLlmProvider } from "./gemini/geminiProvider.ts";
+import { OpenAILlmProvider } from "./openai/openaiProvider.ts";
 
 export interface CreateLlmProviderInput {
   readonly provider: string;
@@ -10,6 +12,20 @@ export interface CreateLlmProviderInput {
 }
 
 export type LlmProviderFactory = (input: CreateLlmProviderInput) => LlmProvider;
+
+const createAnthropic: LlmProviderFactory = (input) =>
+  new AnthropicLlmProvider({
+    apiKey: input.apiKey,
+    baseUrl: input.baseUrl,
+    idGenerator: input.idGenerator,
+  });
+
+const createOpenAI: LlmProviderFactory = (input) =>
+  new OpenAILlmProvider({
+    apiKey: input.apiKey,
+    baseUrl: input.baseUrl,
+    idGenerator: input.idGenerator,
+  });
 
 const DEFAULT_PROVIDER_FACTORIES = new Map<string, LlmProviderFactory>([
   [
@@ -21,6 +37,10 @@ const DEFAULT_PROVIDER_FACTORIES = new Map<string, LlmProviderFactory>([
         idGenerator: input.idGenerator,
       }),
   ],
+  ["anthropic", createAnthropic],
+  ["claude", createAnthropic],
+  ["openai", createOpenAI],
+  ["gpt", createOpenAI],
 ]);
 
 export function createLlmProvider(

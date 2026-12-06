@@ -1,0 +1,95 @@
+import { describe, expect, it } from "bun:test";
+import { Writable } from "node:stream";
+import { formatReplWelcome } from "../../../src/cli/replRunner.ts";
+import { TerminalRenderer } from "../../../src/cli/terminalRenderer.ts";
+
+function makeCaptureStream(): { stream: NodeJS.WriteStream; getOutput: () => string } {
+  const chunks: string[] = [];
+  const stream = new Writable({
+    write(chunk, _enc, cb) {
+      chunks.push(String(chunk));
+      cb();
+    },
+  }) as unknown as NodeJS.WriteStream;
+  return { stream, getOutput: () => chunks.join("") };
+}
+
+describe("TerminalRenderer transient status", () => {
+  it("clears Thinking and Running transient lines before rendering final output in TTY", () => {
+    const out = makeCaptureStream();
+    const err = makeCaptureStream();
+    const renderer = new TerminalRenderer({
+      stdout: out.stream,
+      stderr: err.stream,
+      noColor: true,
+      isTTY: true,
+    });
+
+    renderer.onThinkingStart();
+    expect(out.getOutput()).toContain("Thinking...");
+    expect(out.getOutput()).not.toContain("🧠");
+
+    renderer.onTextDelta("Hello world!");
+    renderer.finishTurn();
+
+    const text = out.getOutput();
+    // Should have cleared the transient line with \r\x1b[2K before printing "Hello world!"
+    expect(text).toContain("\r\x1b[2KHello world!");
+    expect(text).not.toContain("Thinking...Hello world!");
+
+    // Also verify tool running transient spinner is cleared before tool result
+    const out2 = makeCaptureStream();
+    const renderer2 = new TerminalRenderer({
+      stdout: out2.stream,
+      stderr: err.stream,
+      noColor: true,
+      isTTY: true,
+    });
+
+    renderer2.onToolStart("runCommand", { command: "bun test" });
+    expect(out2.getOutput()).toContain("Running runCommand...");
+    renderer2.onToolResult({ toolCallId: "1", toolName: "runCommand", ok: true, output: "ok" });
+    expect(out2.getOutput()).toContain("\r\x1b[2K  └─ ✔ SUCCESS runCommand");
+  });
+
+  it("does not emit transient spinner noise when stdout is not a TTY", () => {
+    const out = makeCaptureStream();
+    const err = makeCaptureStream();
+    const renderer = new TerminalRenderer({
+      stdout: out.stream,
+      stderr: err.stream,
+      noColor: true,
+      isTTY: false,
+    });
+
+    renderer.onThinkingStart();
+    renderer.onTextDelta("Clean answer");
+    renderer.finishTurn();
+
+    expect(out.getOutput()).toBe("Clean answer\n");
+  });
+
+  it("formats Claude Code-style REPL welcome banner with session and context window", () => {
+    const banner = formatReplWelcome(
+      {
+        id: "ses_1",
+        repoRoot: "/tmp/my-repo",
+        model: "gemini-3.5-flash-lite",
+        reasoningEffort: "auto",
+        messages: [],
+        plan: null,
+        tokenUsage: { promptTokens: 2500, completionTokens: 500, totalTokens: 3000, lastPromptTokens: 2500 },
+        updatedAt: "2026-12-05T21:00:00Z",
+      },
+      1_000_000,
+      "main",
+      false,
+    );
+
+    expect(banner).toContain("my-harness");
+    expect(banner).toContain("ses_1");
+    expect(banner).toContain("gemini-3.5-flash-lite");
+    expect(banner).toContain("2,500 / 1,000,000 tokens (0.3%)");
+    expect(banner).toContain("/tmp/my-repo (main)");
+  });
+});

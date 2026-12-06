@@ -5,39 +5,78 @@ export interface TerminalRendererOptions {
   readonly stdout?: NodeJS.WriteStream;
   readonly stderr?: NodeJS.WriteStream;
   readonly noColor?: boolean;
+  readonly isTTY?: boolean;
 }
+
+const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
 
 export class TerminalRenderer implements UiRenderer {
   private readonly stdout: NodeJS.WriteStream;
   private readonly stderr: NodeJS.WriteStream;
   private readonly useColor: boolean;
+  private readonly isTTY: boolean;
   private wroteThoughtHeader = false;
   private wroteTextInTurn = false;
+  private hasTransientLine = false;
+  private spinnerTimer: ReturnType<typeof setInterval> | null = null;
+  private spinnerIndex = 0;
 
   constructor(options: TerminalRendererOptions = {}) {
     this.stdout = options.stdout ?? process.stdout;
     this.stderr = options.stderr ?? process.stderr;
     this.useColor = !(options.noColor ?? Boolean(process.env.NO_COLOR));
+    this.isTTY = options.isTTY ?? Boolean((this.stdout as { isTTY?: boolean }).isTTY);
   }
 
   private color(code: string, text: string): string {
     return this.useColor ? `\x1b[${code}m${text}\x1b[0m` : text;
   }
 
+  private startTransient(label: string): void {
+    this.clearTransient();
+    if (!this.isTTY) return;
+
+    this.hasTransientLine = true;
+    this.spinnerIndex = 0;
+
+    const renderFrame = () => {
+      const frame = SPINNER_FRAMES[this.spinnerIndex % SPINNER_FRAMES.length] ?? "⠋";
+      this.spinnerIndex += 1;
+      this.stdout.write(`\r\x1b[2K${this.color("90", `${frame} ${label}`)}`);
+    };
+
+    renderFrame();
+    this.spinnerTimer = setInterval(renderFrame, 80);
+  }
+
+  clearTransient(): void {
+    if (this.spinnerTimer) {
+      clearInterval(this.spinnerTimer);
+      this.spinnerTimer = null;
+    }
+    if (this.hasTransientLine) {
+      this.stdout.write("\r\x1b[2K");
+      this.hasTransientLine = false;
+    }
+  }
+
   onThinkingStart(): void {
     this.wroteThoughtHeader = false;
     this.wroteTextInTurn = false;
+    this.startTransient("Thinking...");
   }
 
   onThoughtDelta(text: string): void {
+    this.clearTransient();
     if (!this.wroteThoughtHeader) {
-      this.stdout.write(this.color("90", "\n[thinking] "));
+      this.stdout.write(this.color("90", "\n[thought] "));
       this.wroteThoughtHeader = true;
     }
     this.stdout.write(this.color("90", text));
   }
 
   onTextDelta(text: string): void {
+    this.clearTransient();
     if (this.wroteThoughtHeader && !this.wroteTextInTurn) {
       this.stdout.write("\n\n");
     }
@@ -46,38 +85,46 @@ export class TerminalRenderer implements UiRenderer {
   }
 
   onToolStart(toolName: string, args: Record<string, unknown>): void {
+    this.clearTransient();
     const preview = this.formatArgsPreview(args);
-    this.stdout.write(this.color("36", `\n> ${toolName}${preview ? ` (${preview})` : ""}\n`));
+    const badge = this.color("1;35", "⚙️  TOOL");
+    this.stdout.write(`\n${badge} ${this.color("1;36", toolName)}${preview ? this.color("90", ` (${preview})`) : ""}\n`);
+    this.startTransient(`Running ${toolName}...`);
   }
 
   onToolResult(result: ToolResult): void {
-    const badge = result.ok ? this.color("32", "✓") : this.color("31", "✗");
-    this.stdout.write(`  ${badge} ${result.toolName}\n`);
+    this.clearTransient();
+    const badge = result.ok ? this.color("32", "✔ SUCCESS") : this.color("31", "✘ FAILED");
+    this.stdout.write(`  └─ ${badge} ${this.color("90", result.toolName)}\n`);
     if (result.diff) {
       this.renderDiff(result.diff);
     }
   }
 
   onPlanUpdated(plan: TaskPlan): void {
-    this.stdout.write(this.color("35", "\n[plan]\n"));
+    this.clearTransient();
+    this.stdout.write(this.color("1;35", "\n📋 Agent Plan:\n"));
     for (const item of plan.items) {
       const icon =
         item.status === "completed"
-          ? this.color("32", "✓")
+          ? this.color("32", "✔")
           : item.status === "in_progress"
-            ? this.color("33", "▸")
+            ? this.color("33", "▶")
             : item.status === "failed"
-              ? this.color("31", "✗")
-              : "○";
-      this.stdout.write(`  ${icon} ${item.id}. ${item.title}\n`);
+              ? this.color("31", "✘")
+              : this.color("90", "•");
+      const titleColor = item.status === "completed" ? "90" : item.status === "in_progress" ? "1;37" : "90";
+      this.stdout.write(`  ${icon} ${this.color("36", item.id)}. ${this.color(titleColor, item.title)}\n`);
     }
   }
 
   onWarning(message: string): void {
-    this.stderr.write(this.color("33", `\n[warning] ${message}\n`));
+    this.clearTransient();
+    this.stderr.write(this.color("33", `\n⚠️  [warning] ${message}\n`));
   }
 
   finishTurn(): void {
+    this.clearTransient();
     if (this.wroteTextInTurn || this.wroteThoughtHeader) {
       this.stdout.write("\n");
     }

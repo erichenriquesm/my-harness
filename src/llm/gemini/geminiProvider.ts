@@ -9,7 +9,7 @@ import {
   mapMessagesToGemini,
   mapToolDefinitions,
 } from "./geminiMapper.ts";
-import { type RetryOptions, withExponentialBackoff } from "./retry.ts";
+import { type RetryOptions, withExponentialBackoff } from "../retry.ts";
 
 export interface GeminiProviderOptions {
   readonly apiKey: string;

@@ -1,4 +1,4 @@
-import { LlmQuotaExceededError, LlmTransientError } from "../../core/errors.ts";
+import { LlmQuotaExceededError, LlmTransientError } from "../core/errors.ts";
 
 export interface RetryOptions {
   readonly baseMs: number;
