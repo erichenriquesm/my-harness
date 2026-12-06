@@ -1,10 +1,10 @@
-import readline from "node:readline";
 import readlinePromises from "node:readline/promises";
 import { buildSystemPrompt, estimateTextTokens } from "../core/systemPrompt.ts";
 import type { ProjectInstructions, Session, SubagentRun, SubagentTaskInput, SubagentTaskOutput } from "../core/types.ts";
 import { type RunAgentTurnDeps, runAgentTurn } from "../runtime/runAgentTurn.ts";
 import { ScopedToolRegistry } from "../tools/scopedToolRegistry.ts";
-import { filterSlashCommands, handleSlashCommand, SLASH_COMMANDS } from "./slashCommands.ts";
+import { readTtyPromptInput } from "./replInput.ts";
+import { handleSlashCommand } from "./slashCommands.ts";
 import type { TerminalRenderer } from "./terminalRenderer.ts";
 
 export interface ReplOptions {
@@ -93,21 +93,6 @@ export function formatReplWelcome(
   return lines.join("\n");
 }
 
-function clearSuggestionsBelow(stdout: NodeJS.WriteStream): void {
-  stdout.write("\x1b[s\n\x1b[J\x1b[u");
-}
-
-function renderSuggestionsBelow(stdout: NodeJS.WriteStream, line: string): void {
-  const matches = filterSlashCommands(line);
-  if (matches.length === 0) {
-    clearSuggestionsBelow(stdout);
-    return;
-  }
-
-  const lines = matches.map((item) => `  \x1b[36m${item.usage.padEnd(22)}\x1b[0m \x1b[90m${item.description}\x1b[0m`);
-  stdout.write(`\x1b[s\n\x1b[J${lines.join("\n")}\x1b[u`);
-}
-
 export async function runRepl(options: ReplOptions): Promise<void> {
   let currentSession = options.session;
   const stdout = process.stdout;
@@ -120,38 +105,28 @@ export async function runRepl(options: ReplOptions): Promise<void> {
     `${formatReplWelcome(currentSession, options.contextWindowTokens, options.gitBranch, useColor, options.projectInstructions, toolsChars)}\n`,
   );
 
-  const rl = readlinePromises.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-    completer: (line: string): [string[], string] => {
-      if (!line.startsWith("/")) return [[], line];
-      const hits = SLASH_COMMANDS.map((c) => c.name).filter((name) => name.startsWith(line));
-      return [hits, line];
-    },
-  });
+  const nonTtyRl = process.stdin.isTTY
+    ? null
+    : readlinePromises.createInterface({
+        input: process.stdin,
+        output: process.stdout,
+      });
 
-  if (process.stdin.isTTY) {
-    readline.emitKeypressEvents(process.stdin, rl);
-  }
-
-  let suggestingEnabled = true;
-  let activeController: AbortController | null = null;
-
-  const onKeypress = (_str: string, key?: { name?: string }) => {
-    if (!suggestingEnabled || !process.stdin.isTTY) return;
-    if (key?.name === "return" || key?.name === "enter") {
-      clearSuggestionsBelow(stdout);
-      return;
-    }
-    queueMicrotask(() => {
-      if (!suggestingEnabled) return;
-      renderSuggestionsBelow(stdout, rl.line);
+  const askOneLine = async (question: string): Promise<string> => {
+    if (nonTtyRl) return nonTtyRl.question(question);
+    const rl = readlinePromises.createInterface({
+      input: process.stdin,
+      output: process.stdout,
     });
+    try {
+      return await rl.question(question);
+    } finally {
+      rl.close();
+    }
   };
 
-  if (process.stdin.isTTY) {
-    process.stdin.on("keypress", onKeypress);
-  }
+  const inputHistory: string[] = [];
+  let activeController: AbortController | null = null;
 
   const onSigint = () => {
     if (activeController) {
@@ -164,7 +139,6 @@ export async function runRepl(options: ReplOptions): Promise<void> {
 
   try {
     while (true) {
-      suggestingEnabled = true;
       const focusedSubagent = currentSession.activeAgentId
         ? (currentSession.subagents ?? []).find((s) => s.id === currentSession.activeAgentId)
         : undefined;
@@ -174,25 +148,33 @@ export async function runRepl(options: ReplOptions): Promise<void> {
 
       let line: string;
       try {
-        line = await rl.question(promptPrefix);
+        if (process.stdin.isTTY) {
+          const rawInput = await readTtyPromptInput({
+            promptPrefix,
+            history: inputHistory,
+            useColor,
+          });
+          if (rawInput === null) break;
+          line = rawInput;
+        } else {
+          line = await nonTtyRl!.question(promptPrefix);
+        }
       } catch {
         break;
       }
 
-      if (process.stdin.isTTY) {
-        clearSuggestionsBelow(stdout);
-      }
-      suggestingEnabled = false;
-
       const trimmed = line.trim();
       if (trimmed.length === 0) continue;
+      if (inputHistory[inputHistory.length - 1] !== line) {
+        inputHistory.push(line);
+      }
 
       const slash = await handleSlashCommand(trimmed, {
         session: currentSession,
         contextWindowTokens: options.contextWindowTokens,
         sessionStore: options.deps.sessionStore,
         stdout,
-        ask: (question) => rl.question(question),
+        ask: askOneLine,
       });
       currentSession = slash.session;
       if (slash.exit) break;
@@ -288,10 +270,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
       }
     }
   } finally {
-    if (process.stdin.isTTY) {
-      process.stdin.off("keypress", onKeypress);
-    }
     process.off("SIGINT", onSigint);
-    rl.close();
+    nonTtyRl?.close();
   }
 }
