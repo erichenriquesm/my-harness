@@ -107,13 +107,7 @@ export function parseKeyTokens(chunk: string): KeyToken[] {
       continue;
     }
 
-    if (ch === "\r") {
-      tokens.push({ type: "submit" });
-      i += 1;
-      continue;
-    }
-
-    if (ch === "\n") {
+    if (ch === "\r" || ch === "\n") {
       tokens.push({ type: "newline" });
       i += 1;
       continue;
@@ -163,6 +157,12 @@ export function parseKeyTokens(chunk: string): KeyToken[] {
 
     if (ch === "\x03") {
       tokens.push({ type: "sigint" });
+      i += 1;
+      continue;
+    }
+
+    if (ch === "\x13") {
+      tokens.push({ type: "submit" });
       i += 1;
       continue;
     }
@@ -382,7 +382,8 @@ export async function readTtyPromptInput(options: ReadPromptInputOptions): Promi
               resolve(null);
               return;
             }
-            break;
+            finishSubmit();
+            return;
 
           case "newline":
             buffer = `${buffer.slice(0, cursor)}\n${buffer.slice(cursor)}`;

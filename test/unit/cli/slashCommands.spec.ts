@@ -241,4 +241,31 @@ describe("slashCommands", () => {
     });
     expect(direct.session.permissionMode).toBe("autonomous");
   });
+
+  it("does not treat absolute file paths starting with / as slash commands", async () => {
+    const store = new FakeSessionStore();
+    const s = makeSession();
+    const out = makeMemoryStdout();
+
+    const pathPrompt = await handleSlashCommand(
+      "/Users/ericmotta/Pictures/WhatsApp\\ Image\\ 2026-08-29.jpeg veja esta imagem",
+      {
+        session: s,
+        contextWindowTokens: 1000,
+        sessionStore: store,
+        stdout: out.stream,
+      },
+    );
+    expect(pathPrompt.handled).toBe(false);
+    expect(out.getText()).toBe("");
+
+    const rootFilePrompt = await handleSlashCommand("/README.md explique este arquivo", {
+      session: s,
+      contextWindowTokens: 1000,
+      sessionStore: store,
+      stdout: out.stream,
+    });
+    expect(rootFilePrompt.handled).toBe(false);
+    expect(out.getText()).toBe("");
+  });
 });

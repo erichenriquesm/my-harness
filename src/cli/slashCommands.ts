@@ -36,10 +36,17 @@ export const SLASH_COMMANDS: readonly SlashCommandInfo[] = [
   { name: "/exit", usage: "/exit", description: "Exit REPL" },
 ];
 
+export function isLikelyFilePath(token: string): boolean {
+  if (!token.startsWith("/")) return false;
+  const rest = token.slice(1);
+  return rest.includes("/") || rest.includes("\\") || /\.[a-z0-9]{1,8}$/i.test(rest);
+}
+
 export function filterSlashCommands(prefix: string): readonly SlashCommandInfo[] {
   const trimmed = prefix.trimStart();
   if (!trimmed.startsWith("/")) return [];
   const token = trimmed.split(/\s+/)[0] ?? "/";
+  if (isLikelyFilePath(token)) return [];
   return SLASH_COMMANDS.filter((item) => item.name.startsWith(token));
 }
 
@@ -111,6 +118,9 @@ export async function handleSlashCommand(
   }
 
   const [cmd, ...rest] = trimmed.split(/\s+/);
+  if (cmd && isLikelyFilePath(cmd)) {
+    return { handled: false, session: ctx.session };
+  }
   const arg = rest.join(" ").trim();
 
   if (cmd === "/exit" || cmd === "/quit") {

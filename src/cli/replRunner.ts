@@ -86,7 +86,7 @@ export function formatReplWelcome(
 
   lines.push(
     `${border}╰──────────────────────────────────────────────────────────────╯${reset}`,
-    `${dim}Type / for commands · /model to switch · /exit to quit${reset}`,
+    `${dim}Enter for newline · Ctrl+D or Ctrl+S to send · / for commands · /exit to quit${reset}`,
     "",
   );
 

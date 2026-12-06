@@ -3,12 +3,14 @@ import { PassThrough } from "node:stream";
 import { computeVisualLayout, parseKeyTokens, readTtyPromptInput } from "../../../src/cli/replInput.ts";
 
 describe("replInput", () => {
-  it("parses Shift+Enter, Alt+Enter, Ctrl+J, Enter, arrows, and bracketed paste", () => {
+  it("parses Enter, Shift+Enter, Alt+Enter, Ctrl+J as newline and Ctrl+S/Ctrl+D for submit/eof", () => {
+    expect(parseKeyTokens("\r")).toEqual([{ type: "newline" }]);
     expect(parseKeyTokens("\x1b[13;2u")).toEqual([{ type: "newline" }]);
     expect(parseKeyTokens("\x1b[27;2;13~")).toEqual([{ type: "newline" }]);
     expect(parseKeyTokens("\x1b\r")).toEqual([{ type: "newline" }]);
     expect(parseKeyTokens("\n")).toEqual([{ type: "newline" }]);
-    expect(parseKeyTokens("\r")).toEqual([{ type: "submit" }]);
+    expect(parseKeyTokens("\x13")).toEqual([{ type: "submit" }]);
+    expect(parseKeyTokens("\x04")).toEqual([{ type: "eof" }]);
     expect(parseKeyTokens("\x1b[200~line1\r\nline2\x1b[201~")).toEqual([
       { type: "text", text: "line1\nline2" },
     ]);
@@ -54,12 +56,31 @@ describe("replInput", () => {
     const outputWhileTyping = stdoutChunks.join("");
     expect(outputWhileTyping).not.toContain("\n");
 
-    // Shift+Enter inserts a newline without submitting
-    stdin.write("\x1b[13;2u");
-    stdin.write("linha2");
+    // Enter and Shift+Enter both insert newlines without submitting
     stdin.write("\r");
+    stdin.write("linha2");
+    stdin.write("\x1b[13;2u");
+    stdin.write("linha3");
+    stdin.write("\x04");
 
     const result = await promise;
-    expect(result).toBe("opaa\nlinha2");
+    expect(result).toBe("opaa\nlinha2\nlinha3");
+  });
+
+  it("submits with Ctrl+S and exits with Ctrl+D on empty buffer", async () => {
+    const stdin = new PassThrough() as unknown as NodeJS.ReadStream;
+    stdin.isRaw = false;
+    stdin.setRawMode = () => stdin;
+
+    const stdout = new PassThrough() as unknown as NodeJS.WriteStream;
+    stdout.columns = 80;
+
+    const firstPrompt = readTtyPromptInput({ promptPrefix: "> ", stdin, stdout, useColor: false });
+    stdin.write("oi\r2\x13");
+    expect(await firstPrompt).toBe("oi\n2");
+
+    const emptyPrompt = readTtyPromptInput({ promptPrefix: "> ", stdin, stdout, useColor: false });
+    stdin.write("\x04");
+    expect(await emptyPrompt).toBeNull();
   });
 });
