@@ -1,4 +1,4 @@
-import type { Session } from "../core/types.ts";
+import type { ProjectInstructions, Session } from "../core/types.ts";
 import { type RunAgentTurnDeps, runAgentTurn } from "../runtime/runAgentTurn.ts";
 import type { TerminalRenderer } from "./terminalRenderer.ts";
 
@@ -8,6 +8,7 @@ export interface OneShotOptions {
   readonly contextWindowTokens: number;
   readonly maxIterations: number;
   readonly gitBranch?: string;
+  readonly projectInstructions?: ProjectInstructions;
   readonly renderer: TerminalRenderer;
   readonly deps: RunAgentTurnDeps;
 }
@@ -25,6 +26,7 @@ export async function runOneShot(options: OneShotOptions): Promise<number> {
         contextWindowTokens: options.contextWindowTokens,
         maxIterations: options.maxIterations,
         gitBranch: options.gitBranch,
+        projectInstructions: options.projectInstructions,
       },
       options.deps,
       controller.signal,

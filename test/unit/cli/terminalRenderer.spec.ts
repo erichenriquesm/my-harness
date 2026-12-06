@@ -91,5 +91,29 @@ describe("TerminalRenderer transient status", () => {
     expect(banner).toContain("gemini-3.5-flash-lite");
     expect(banner).toContain("2,500 / 1,000,000 tokens (0.3%)");
     expect(banner).toContain("/tmp/my-repo (main)");
+
+    const freshBanner = formatReplWelcome(
+      {
+        id: "ses_2",
+        repoRoot: "/tmp/my-repo",
+        model: "gemini-3.5-flash-lite",
+        reasoningEffort: "auto",
+        messages: [],
+        plan: null,
+        tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, lastPromptTokens: 0 },
+        updatedAt: "2026-12-05T21:00:00Z",
+      },
+      1_000_000,
+      "main",
+      false,
+      {
+        agentsMd: "Follow strict TypeScript.",
+        rules: [{ name: "r.md", content: "No else." }],
+        skills: [{ name: "s", description: "Skill", path: ".agents/skills/s/SKILL.md" }],
+      },
+      4000,
+    );
+    expect(freshBanner).toContain("Context:   ~");
+    expect(freshBanner).toContain("Loaded:    AGENTS.md · 1 rule(s) · 1 skill(s)");
   });
 });

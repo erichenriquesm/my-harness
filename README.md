@@ -26,20 +26,39 @@ harness
 
 ---
 
+## Pré-requisitos e Configuração de Providers
+
 1. **Bun** (`>= 1.3`) e **Git** instalados.
-2. Uma chave da **Gemini Developer API** gerada no [Google AI Studio](https://aistudio.google.com/apikey).
-3. Instale as dependências:
+2. Instale as dependências:
    ```bash
    bun install
    ```
-4. Configure o arquivo `.env` na raiz (baseado em [.env.example](file:///Users/ericmotta/projetos/my-harness/.env.example)):
-   ```env
-   HARNESS_PROVIDER=gemini
-   GEMINI_API_KEY=sua_chave_do_ai_studio
-   HARNESS_MODEL=gemini-3.5-flash-lite
-   HARNESS_REASONING=auto
-   ```
-   > **Segurança:** `GEMINI_API_KEY` é lida **exclusivamente** de variável de ambiente e nunca é gravada em `config.json`, sessões ou logs.
+3. Configure o provider e a chave de API no `.env` (baseado em [.env.example](file:///Users/ericmotta/projetos/my-harness/.env.example)) ou diretamente como variáveis de ambiente:
+
+| Provider (`HARNESS_PROVIDER` / `--provider`) | Variável da API Key | Exemplo de `HARNESS_MODEL` |
+|---|---|---|
+| `gemini` *(padrão)* | `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com/apikey)) | `gemini-3.5-flash-lite` |
+| `anthropic` *(ou `claude`)* | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` |
+| `openai` *(ou `gpt`)* | `OPENAI_API_KEY` | `gpt-4.1` |
+
+Exemplo de `.env`:
+```env
+HARNESS_PROVIDER=gemini
+GEMINI_API_KEY=sua_chave_do_ai_studio
+HARNESS_MODEL=gemini-3.5-flash-lite
+HARNESS_REASONING=auto
+```
+
+Ou trocando na linha de comando:
+```bash
+# Claude
+HARNESS_PROVIDER=anthropic ANTHROPIC_API_KEY="sk-ant-..." HARNESS_MODEL="claude-sonnet-4-20250514" bun run start
+
+# GPT
+HARNESS_PROVIDER=openai OPENAI_API_KEY="sk-..." HARNESS_MODEL="gpt-4.1" bun run start
+```
+
+> **Segurança:** as chaves de API (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) são lidas **exclusivamente** de variáveis de ambiente e nunca são gravadas em `config.json`, sessões ou logs.
 
 Você também pode definir preferências globais (exceto chaves de API) em `~/.harness/config.json`:
 ```json

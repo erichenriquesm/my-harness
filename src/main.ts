@@ -10,6 +10,7 @@ import type { Clock, IdGenerator, LlmProvider } from "./runtime/contracts.ts";
 import { openOrCreateSession } from "./runtime/sessionManager.ts";
 import { JsonSessionStore } from "./storage/jsonSessionStore.ts";
 import { JsonlAuditLogger } from "./storage/jsonlAuditLogger.ts";
+import { loadProjectInstructions } from "./storage/projectInstructionsLoader.ts";
 import { resolveRepoRoot } from "./storage/repoResolver.ts";
 import { ApplyPatchTool } from "./tools/applyPatch.ts";
 import { EditFileTool } from "./tools/editFile.ts";
@@ -145,7 +146,10 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
   const clock: Clock = { now: () => new Date() };
   const idGenerator: IdGenerator = { next: () => crypto.randomUUID() };
   const repoRoot = await resolveRepoRoot(overrides.cwd ?? process.cwd());
-  const gitBranch = await detectGitBranch(repoRoot);
+  const [gitBranch, projectInstructions] = await Promise.all([
+    detectGitBranch(repoRoot),
+    loadProjectInstructions(repoRoot),
+  ]);
 
   const sessionStore = new JsonSessionStore(config.harnessHomeDir);
   const auditLogger = new JsonlAuditLogger(config.harnessHomeDir, repoRoot, [config.apiKey]);
@@ -211,6 +215,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
       contextWindowTokens: config.contextWindowTokens,
       maxIterations: config.maxIterations,
       gitBranch,
+      projectInstructions,
       renderer,
       deps,
     });
@@ -221,6 +226,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
     contextWindowTokens: config.contextWindowTokens,
     maxIterations: config.maxIterations,
     gitBranch,
+    projectInstructions,
     renderer,
     deps,
   });

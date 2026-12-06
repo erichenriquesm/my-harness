@@ -1,6 +1,7 @@
 import readline from "node:readline";
 import readlinePromises from "node:readline/promises";
-import type { Session } from "../core/types.ts";
+import { buildSystemPrompt, estimateTextTokens } from "../core/systemPrompt.ts";
+import type { ProjectInstructions, Session } from "../core/types.ts";
 import { type RunAgentTurnDeps, runAgentTurn } from "../runtime/runAgentTurn.ts";
 import { filterSlashCommands, handleSlashCommand, SLASH_COMMANDS } from "./slashCommands.ts";
 import type { TerminalRenderer } from "./terminalRenderer.ts";
@@ -10,15 +11,21 @@ export interface ReplOptions {
   readonly contextWindowTokens: number;
   readonly maxIterations: number;
   readonly gitBranch?: string;
+  readonly projectInstructions?: ProjectInstructions;
   readonly renderer: TerminalRenderer;
   readonly deps: RunAgentTurnDeps;
 }
 
-export function formatContextSummary(lastPromptTokens: number, contextWindowTokens: number): string {
+export function formatContextSummary(
+  promptTokens: number,
+  contextWindowTokens: number,
+  estimated = false,
+): string {
   const pct = contextWindowTokens > 0
-    ? ((lastPromptTokens / contextWindowTokens) * 100).toFixed(1)
+    ? ((promptTokens / contextWindowTokens) * 100).toFixed(1)
     : "0.0";
-  return `${lastPromptTokens.toLocaleString("en-US")} / ${contextWindowTokens.toLocaleString("en-US")} tokens (${pct}%)`;
+  const prefix = estimated && promptTokens > 0 ? "~" : "";
+  return `${prefix}${promptTokens.toLocaleString("en-US")} / ${contextWindowTokens.toLocaleString("en-US")} tokens (${pct}%)`;
 }
 
 export function formatReplWelcome(
@@ -26,6 +33,8 @@ export function formatReplWelcome(
   contextWindowTokens: number,
   gitBranch?: string,
   useColor = true,
+  projectInstructions?: ProjectInstructions,
+  toolDefinitionsCountOrChars = 0,
 ): string {
   const accent = useColor ? "\x1b[1;36m" : "";
   const dim = useColor ? "\x1b[90m" : "";
@@ -33,19 +42,48 @@ export function formatReplWelcome(
   const border = useColor ? "\x1b[36m" : "";
 
   const branchSuffix = gitBranch ? ` (${gitBranch})` : "";
-  const contextText = formatContextSummary(session.tokenUsage.lastPromptTokens, contextWindowTokens);
+  const hasRealCount = session.tokenUsage.lastPromptTokens > 0;
+  const initialTokens = hasRealCount
+    ? session.tokenUsage.lastPromptTokens
+    : estimateTextTokens(
+        buildSystemPrompt({
+          repoRoot: session.repoRoot,
+          plan: session.plan,
+          gitBranch,
+          projectInstructions,
+        }),
+      ) + Math.ceil(toolDefinitionsCountOrChars / 4);
+  const contextText = formatContextSummary(initialTokens, contextWindowTokens, !hasRealCount);
 
-  return [
+  const loadedParts: string[] = [];
+  if (projectInstructions?.agentsMd) loadedParts.push("AGENTS.md");
+  if (projectInstructions && projectInstructions.rules.length > 0) {
+    loadedParts.push(`${projectInstructions.rules.length} rule(s)`);
+  }
+  if (projectInstructions && projectInstructions.skills.length > 0) {
+    loadedParts.push(`${projectInstructions.skills.length} skill(s)`);
+  }
+
+  const lines = [
     "",
     `${border}╭─── ${accent}my-harness${reset}${border} ───────────────────────────────────────────╮${reset}`,
     `${border}│${reset} ${dim}Session:${reset}   ${session.id}`,
     `${border}│${reset} ${dim}Model:${reset}     ${session.model} ${dim}(reasoning: ${session.reasoningEffort})${reset}`,
     `${border}│${reset} ${dim}Context:${reset}   ${contextText}`,
     `${border}│${reset} ${dim}Workspace:${reset} ${session.repoRoot}${dim}${branchSuffix}${reset}`,
+  ];
+
+  if (loadedParts.length > 0) {
+    lines.push(`${border}│${reset} ${dim}Loaded:${reset}    ${loadedParts.join(" · ")}`);
+  }
+
+  lines.push(
     `${border}╰──────────────────────────────────────────────────────────────╯${reset}`,
     `${dim}Type / for commands · /model to switch · /exit to quit${reset}`,
     "",
-  ].join("\n");
+  );
+
+  return lines.join("\n");
 }
 
 function clearSuggestionsBelow(stdout: NodeJS.WriteStream): void {
@@ -70,7 +108,10 @@ export async function runRepl(options: ReplOptions): Promise<void> {
   const dim = useColor ? "\x1b[90m" : "";
   const reset = useColor ? "\x1b[0m" : "";
 
-  stdout.write(`${formatReplWelcome(currentSession, options.contextWindowTokens, options.gitBranch, useColor)}\n`);
+  const toolsChars = JSON.stringify(options.deps.toolRegistry.getDefinitions()).length;
+  stdout.write(
+    `${formatReplWelcome(currentSession, options.contextWindowTokens, options.gitBranch, useColor, options.projectInstructions, toolsChars)}\n`,
+  );
 
   const rl = readlinePromises.createInterface({
     input: process.stdin,
@@ -152,6 +193,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
             contextWindowTokens: options.contextWindowTokens,
             maxIterations: options.maxIterations,
             gitBranch: options.gitBranch,
+            projectInstructions: options.projectInstructions,
           },
           options.deps,
           activeController.signal,

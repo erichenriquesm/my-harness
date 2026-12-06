@@ -8,6 +8,7 @@ import type {
   AuditDecision,
   LlmStreamEvent,
   Message,
+  ProjectInstructions,
   Session,
   TaskPlan,
   ToolCall,
@@ -31,6 +32,7 @@ export interface RunAgentTurnInput {
   readonly contextWindowTokens: number;
   readonly maxIterations: number;
   readonly gitBranch?: string;
+  readonly projectInstructions?: ProjectInstructions;
 }
 
 export interface RunAgentTurnDeps {
@@ -58,11 +60,13 @@ function ensureSystemMessage(
   session: Session,
   deps: RunAgentTurnDeps,
   gitBranch?: string,
+  projectInstructions?: ProjectInstructions,
 ): Message[] {
   const systemContent = buildSystemPrompt({
     repoRoot: session.repoRoot,
     plan: session.plan,
     gitBranch,
+    projectInstructions,
   });
   const first = messages[0];
   if (first && first.role === "system") {
@@ -224,7 +228,13 @@ export async function runAgentTurn(
 
   let currentSession: Session = {
     ...input.session,
-    messages: ensureSystemMessage([...input.session.messages, userMsg], input.session, deps, input.gitBranch),
+    messages: ensureSystemMessage(
+      [...input.session.messages, userMsg],
+      input.session,
+      deps,
+      input.gitBranch,
+      input.projectInstructions,
+    ),
     updatedAt: deps.clock.now().toISOString(),
   };
 
@@ -362,7 +372,13 @@ export async function runAgentTurn(
           currentSession = {
             ...currentSession,
             plan: updatedPlan,
-            messages: ensureSystemMessage(currentSession.messages, { ...currentSession, plan: updatedPlan }, deps, input.gitBranch),
+            messages: ensureSystemMessage(
+              currentSession.messages,
+              { ...currentSession, plan: updatedPlan },
+              deps,
+              input.gitBranch,
+              input.projectInstructions,
+            ),
           };
           deps.uiRenderer.onPlanUpdated?.(updatedPlan);
         },
