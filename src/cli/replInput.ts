@@ -51,8 +51,11 @@ export function parseKeyTokens(chunk: string): KeyToken[] {
       }
 
       // Fallback/direct paste without \x1b[200~ header (e.g. multi-line chunk or terminal pasting raw text containing \n or \r)
-      if (chunk.includes("\n") || chunk.includes("\r")) {
-        // If it's just \x1b\r (Alt+Enter), let's check that first or handle below
+      if (chunk.length > 2 && (chunk.includes("\n") || chunk.includes("\r"))) {
+        const normalized = chunk.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        tokens.push({ type: "text", text: normalized });
+        i = chunk.length;
+        continue;
       }
 
       // Plain Enter via CSI u (\x1b[13u or \x1b[13;1u)
