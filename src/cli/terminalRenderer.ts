@@ -166,6 +166,21 @@ export class TerminalRenderer implements UiRenderer {
     }
   }
 
+  renderStatusBar(model: string, reasoning: string, permissionMode: string, tokenUsage: { lastPromptTokens: number; totalTokens: number }, contextWindowTokens: number): void {
+    if (!this.isTTY) return;
+    const promptTokens = tokenUsage.lastPromptTokens > 0 ? tokenUsage.lastPromptTokens : 0;
+    const pct = contextWindowTokens > 0 ? Math.min(100, (promptTokens / contextWindowTokens) * 100).toFixed(1) : "0.0";
+    const barWidth = 10;
+    const filled = Math.round((Math.min(promptTokens, contextWindowTokens) / (contextWindowTokens || 1)) * barWidth);
+    const progressBlock = "█".repeat(Math.max(0, filled)) + "░".repeat(Math.max(0, barWidth - filled));
+
+    const statusLine = this.color("90", "┌─ ") +
+      this.color("1;36", model) +
+      this.color("90", ` │ 🧠 ${reasoning} │ 🛡️ ${permissionMode} │ 📊 [${progressBlock}] ${pct}% (${promptTokens}/${contextWindowTokens})`);
+
+    this.stdout.write(`${statusLine}\n`);
+  }
+
   private colorDiffLine(line: string): string {
     if (line.startsWith("+") && !line.startsWith("+++")) return this.color("32", line);
     if (line.startsWith("-") && !line.startsWith("---")) return this.color("31", line);

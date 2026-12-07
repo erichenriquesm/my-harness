@@ -180,6 +180,14 @@ export async function runRepl(options: ReplOptions): Promise<void> {
       if (slash.exit) break;
       if (slash.handled) continue;
 
+      options.renderer.renderStatusBar(
+        currentSession.model,
+        currentSession.reasoningEffort,
+        currentSession.permissionMode ?? "ask",
+        currentSession.tokenUsage,
+        options.contextWindowTokens,
+      );
+
       activeController = new AbortController();
       try {
         if (focusedSubagent) {
