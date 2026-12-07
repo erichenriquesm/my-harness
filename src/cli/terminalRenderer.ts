@@ -1,5 +1,6 @@
 import type { TaskPlan, ToolResult } from "../core/types.ts";
 import type { UiRenderer } from "../runtime/contracts.ts";
+import { highlightCodeBlock } from "./syntaxHighlighter.ts";
 
 export interface TerminalRendererOptions {
   readonly stdout?: NodeJS.WriteStream;
@@ -86,6 +87,11 @@ export class TerminalRenderer implements UiRenderer {
     this.stdout.write(this.color("90", text));
   }
 
+  private textBuffer = "";
+  private inCodeBlock = false;
+  private codeBlockLang = "";
+  private codeBlockBuffer = "";
+
   onTextDelta(text: string): void {
     this.clearTransient();
     if (!this.wroteTextInTurn) {
@@ -95,7 +101,36 @@ export class TerminalRenderer implements UiRenderer {
       }
     }
     this.wroteTextInTurn = true;
-    this.stdout.write(text);
+
+    this.textBuffer += text;
+    const lines = this.textBuffer.split("\n");
+    // Keep last partial line in buffer
+    this.textBuffer = lines.pop() ?? "";
+
+    for (const line of lines) {
+      if (line.trim().startsWith("```")) {
+        if (!this.inCodeBlock) {
+          this.inCodeBlock = true;
+          this.codeBlockLang = line.trim().slice(3).trim();
+          this.codeBlockBuffer = "";
+        } else {
+          this.inCodeBlock = false;
+          const highlighted = highlightCodeBlock(this.codeBlockBuffer, this.codeBlockLang, this.useColor);
+          this.stdout.write(`${highlighted}\n`);
+          this.codeBlockLang = "";
+          this.codeBlockBuffer = "";
+        }
+      } else if (this.inCodeBlock) {
+        this.codeBlockBuffer += (this.codeBlockBuffer ? "\n" : "") + line;
+      } else {
+        this.stdout.write(`${line}\n`);
+      }
+    }
+
+    if (this.textBuffer && !this.inCodeBlock) {
+      this.stdout.write(this.textBuffer);
+      this.textBuffer = "";
+    }
   }
 
   onToolStart(toolName: string, args: Record<string, unknown>): void {
