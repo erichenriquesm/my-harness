@@ -13,6 +13,10 @@ export type KeyToken =
   | { readonly type: "home" }
   | { readonly type: "end" }
   | { readonly type: "tab" }
+  | { readonly type: "pageUp" }
+  | { readonly type: "pageDown" }
+  | { readonly type: "scrollUp" }
+  | { readonly type: "scrollDown" }
   | { readonly type: "clearLine" }
   | { readonly type: "killToEnd" }
   | { readonly type: "deleteWord" }
@@ -59,18 +63,26 @@ export function parseKeyTokens(chunk: string): KeyToken[] {
       }
 
       // Plain Enter via CSI u (\x1b[13u or \x1b[13;1u)
-      const plainCsiUMatch = /^\x1b\[13(?:;1)?u/.exec(chunk.slice(i));
+      const plainCsiUMatch = /^\x1b\[13(?:;1)?(?::\d+)?u/.exec(chunk.slice(i));
       if (plainCsiUMatch) {
         tokens.push({ type: "submit" });
         i += plainCsiUMatch[0].length;
         continue;
       }
 
-      // Shift/Alt/Ctrl+Enter via CSI u (\x1b[13;2u, \x1b[13;3u, \x1b[13;5u)
-      const csiUMatch = /^\x1b\[13;(?:2|3|5|6)u/.exec(chunk.slice(i));
+      // Shift/Alt/Ctrl+Enter via CSI u (\x1b[13;2u, \x1b[13;2:1u, ...)
+      const csiUMatch = /^\x1b\[13;(?:2|3|5|6)(?::\d+)?u/.exec(chunk.slice(i));
       if (csiUMatch) {
         tokens.push({ type: "newline" });
         i += csiUMatch[0].length;
+        continue;
+      }
+
+      // Shift/Alt/Ctrl+Enter via CSI ~ variants (\x1b[13;2~)
+      const csiTildeMatch = /^\x1b\[13;(?:2|3|5|6)~/.exec(chunk.slice(i));
+      if (csiTildeMatch) {
+        tokens.push({ type: "newline" });
+        i += csiTildeMatch[0].length;
         continue;
       }
 
@@ -118,18 +130,32 @@ export function parseKeyTokens(chunk: string): KeyToken[] {
         continue;
       }
 
+      // SGR mouse events: wheel-up/down scroll the transcript, other mouse
+      // events are consumed so their bytes never leak into the input buffer.
+      const mouseMatch = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(chunk.slice(i));
+      if (mouseMatch) {
+        const button = Number(mouseMatch[1]);
+        if (button === 64) tokens.push({ type: "scrollUp" });
+        else if (button === 65) tokens.push({ type: "scrollDown" });
+        i += mouseMatch[0].length;
+        continue;
+      }
+
       // Standard CSI sequences
       const csiMatch = /^\x1b\[([0-9;]*)([A-Za-z~])/.exec(chunk.slice(i));
       if (csiMatch) {
         const params = csiMatch[1] ?? "";
+        const primary = params.split(";")[0] ?? "";
         const final = csiMatch[2]!;
         if (final === "A") tokens.push({ type: "up" });
         else if (final === "B") tokens.push({ type: "down" });
         else if (final === "C") tokens.push({ type: "right" });
         else if (final === "D") tokens.push({ type: "left" });
-        else if (final === "H" || (final === "~" && params === "1")) tokens.push({ type: "home" });
-        else if (final === "F" || (final === "~" && params === "4")) tokens.push({ type: "end" });
-        else if (final === "~" && params === "3") tokens.push({ type: "delete" });
+        else if (final === "H" || (final === "~" && primary === "1")) tokens.push({ type: "home" });
+        else if (final === "F" || (final === "~" && primary === "4")) tokens.push({ type: "end" });
+        else if (final === "~" && primary === "3") tokens.push({ type: "delete" });
+        else if (final === "~" && primary === "5") tokens.push({ type: "pageUp" });
+        else if (final === "~" && primary === "6") tokens.push({ type: "pageDown" });
         i += csiMatch[0].length;
         continue;
       }
@@ -238,6 +264,107 @@ export function parseKeyTokens(chunk: string): KeyToken[] {
   return tokens;
 }
 
+const PASTE_START = "\x1b[200~";
+const PASTE_END = "\x1b[201~";
+const LARGE_CHUNK = 64;
+
+function normalizePaste(text: string): string {
+  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+}
+
+/**
+ * Length of a trailing escape sequence that is not terminated yet, so it can be
+ * carried into the next read instead of being parsed as literal text.
+ */
+function incompleteEscapeLength(text: string): number {
+  const esc = text.lastIndexOf("\x1b");
+  if (esc === -1) return 0;
+  const tail = text.slice(esc);
+  if (/^\x1b\[[0-9;:?<>=]*[A-Za-z~]/.test(tail)) return 0;
+  if (/^\x1bO[\s\S]/.test(tail)) return 0;
+  if (tail.length >= 2 && tail[1] !== "[" && tail[1] !== "O") return 0;
+  return tail.length;
+}
+
+/**
+ * A chunk with CRLF or a large run of text containing line breaks is a paste,
+ * not interactive typing. Treating it as text (instead of an Enter key) avoids
+ * accidentally submitting a multi-line paste to the model.
+ */
+function looksLikeRawPaste(chunk: string): boolean {
+  if (chunk.includes("\r\n")) return true;
+  return chunk.length >= LARGE_CHUNK && (chunk.includes("\n") || chunk.includes("\r"));
+}
+
+/**
+ * Stateful key decoder. It keeps bracketed-paste state across stdin reads so a
+ * paste split over multiple chunks is always inserted as text and never
+ * interpreted as a submit. It also recognizes raw (unbracketed) pastes, which
+ * some terminals emit, and mouse-wheel scrolling.
+ */
+export class KeyDecoder {
+  private paste: string | null = null;
+  private carry = "";
+
+  push(chunk: string): KeyToken[] {
+    const tokens: KeyToken[] = [];
+    let rest = this.carry + chunk;
+    this.carry = "";
+
+    // When not inside a paste, hold an unterminated trailing escape sequence
+    // (e.g. a split Shift+Enter CSI-u or a split paste marker) for the next
+    // read instead of leaking its bytes into the input buffer.
+    if (this.paste === null) {
+      const hold = incompleteEscapeLength(rest);
+      if (hold > 0) {
+        this.carry = rest.slice(-hold);
+        rest = rest.slice(0, -hold);
+      }
+    }
+
+    while (rest.length > 0) {
+      if (this.paste !== null) {
+        const combined = this.paste + rest;
+        const end = combined.indexOf(PASTE_END);
+        if (end === -1) {
+          this.paste = combined;
+          return tokens;
+        }
+        const pasted = normalizePaste(combined.slice(0, end));
+        this.paste = null;
+        if (pasted.length > 0) tokens.push({ type: "text", text: pasted });
+        rest = combined.slice(end + PASTE_END.length);
+        continue;
+      }
+
+      const start = rest.indexOf(PASTE_START);
+      if (start === -1) {
+        if (looksLikeRawPaste(rest)) {
+          const pasted = normalizePaste(rest);
+          if (pasted.length > 0) tokens.push({ type: "text", text: pasted });
+        } else {
+          tokens.push(...parseKeyTokens(rest));
+        }
+        return tokens;
+      }
+
+      if (start > 0) tokens.push(...parseKeyTokens(rest.slice(0, start)));
+
+      const after = rest.slice(start + PASTE_START.length);
+      const end = after.indexOf(PASTE_END);
+      if (end === -1) {
+        this.paste = after;
+        return tokens;
+      }
+      const pasted = normalizePaste(after.slice(0, end));
+      if (pasted.length > 0) tokens.push({ type: "text", text: pasted });
+      rest = after.slice(end + PASTE_END.length);
+    }
+
+    return tokens;
+  }
+}
+
 export interface VisualCursorLayout {
   readonly cursorRow: number;
   readonly cursorCol: number;
@@ -326,6 +453,7 @@ export async function readTtyPromptInput(options: ReadPromptInputOptions): Promi
   let historyIndex = history.length;
   let draftBeforeHistory = "";
   let prevCursorRow = 0;
+  const decoder = new KeyDecoder();
 
   const render = (showSuggestions: boolean) => {
     const columns = stdout.columns || 80;
@@ -397,7 +525,7 @@ export async function readTtyPromptInput(options: ReadPromptInputOptions): Promi
 
     const onData = (raw: Buffer | string) => {
       const chunk = typeof raw === "string" ? raw : raw.toString("utf8");
-      const tokens = parseKeyTokens(chunk);
+      const tokens = decoder.push(chunk);
 
       for (const token of tokens) {
         switch (token.type) {

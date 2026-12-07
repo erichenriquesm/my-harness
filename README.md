@@ -1,6 +1,6 @@
 # my-harness
 
-Coding Harness local para terminal em **Bun + TypeScript**, inspirado em ferramentas como Claude Code, OpenAI Codex e Gemini CLI. Possui **Agent Runtime próprio** (sem frameworks externos de agentes), interface CLI interativa/one-shot com streaming, ferramentas locais completas, controle de permissões e arquitetura desacoplada de provedor de LLM.
+Coding Harness local para terminal em **Bun + TypeScript**, inspirado em ferramentas como Claude Code, OpenAI Codex e Gemini CLI. Possui **Agent Runtime próprio** (sem frameworks externos de agentes), **TUI em tela cheia** (com fallback para REPL clássico), interface one-shot com streaming, ferramentas locais completas, controle de permissões e arquitetura desacoplada de provedor de LLM.
 
 ---
 
@@ -108,8 +108,13 @@ Você também pode definir preferências globais diretamente em `~/.harness/conf
 ### Modos de execução
 
 ```bash
-# Modo interativo (REPL estilo Claude Code)
+# Modo interativo — TUI em tela cheia (ou REPL clássico se não houver TTY)
 bun run start
+
+# Forçar o REPL clássico (sem tela cheia)
+bun run start -- --no-tui
+# Alternativa via variável de ambiente
+HARNESS_TUI=0 bun run start
 
 # Modo one-shot (executa uma instrução e encerra)
 bun run start -- "explique a arquitetura deste repositório"
@@ -138,7 +143,36 @@ bun run start -- --non-interactive "rode os testes e corrija falhas"
 | `--reasoning <level>` | Define o nível de raciocínio (`off \| low \| medium \| high \| auto`) |
 | `--permission-mode <mode>` | Define o nível de permissão (`ask` [padrão] \| `auto-edit` \| `autonomous`) |
 | `--non-interactive` | Recusa automaticamente operações sensíveis sem prompt |
+| `--no-tui` | Desativa a TUI em tela cheia e usa o REPL clássico |
 | `--help`, `-h` | Exibe a ajuda |
+
+---
+
+## TUI em tela cheia
+
+Ao rodar `harness` em um terminal interativo (TTY), a interface padrão é uma **TUI em tela cheia** com:
+
+- **Cabeçalho fixo:** sessão, modelo, reasoning, modo de permissão e branch.
+- **Transcript rolável:** texto do assistente, *thoughts*, chamadas de ferramenta, diffs, plano e subagentes.
+- **Entrada multi-linha:** cursor, histórico, edição, sugestões de slash commands (`/`) e colagem de arquivos grandes sem envio acidental.
+- **Rodapé de status:** spinner da fase atual e uso da janela de contexto.
+- **Aprovações na própria TUI:** `y` permite uma vez, `a` permite na sessão, `n` nega.
+
+| Tecla | Ação |
+|---|---|
+| `Enter` | Envia o prompt |
+| `Shift+Enter`, `Alt/Option+Enter` ou `\` + `Enter` | Insere nova linha |
+| `Tab` | Completa o slash command |
+| `/` | Mostra/atualiza as sugestões de comandos |
+| `↑` / `↓` | Histórico de prompts |
+| `PgUp` / `PgDn` | Rola o transcript — ou o rascunho, quando ele é maior que a área de entrada |
+| Mouse wheel | Rola o transcript — ou o rascunho, quando ele é maior que a área de entrada |
+| `Ctrl+C` | Limpa a entrada ou interrompe o turno em execução |
+| `Ctrl+D` | Sai quando a entrada está vazia |
+
+> `Shift+Enter` depende do terminal reportar a tecla de forma distinguível (protocolos CSI-u / `modifyOtherKeys`, suportados por Kitty, Ghostty, WezTerm, iTerm2 configurado etc.). Em terminais que enviam `Shift+Enter` igual a `Enter` (ex.: Terminal.app), use `Alt/Option+Enter` ou `\` + `Enter`.
+
+Ao encerrar, a TUI restaura o terminal e imprime o transcript no scrollback normal. Se o terminal não for um TTY, ou com `--no-tui` / `HARNESS_TUI=0`, o REPL clássico é usado automaticamente. O modo one-shot (com prompt na linha de comando) continua usando a saída linear.
 
 ---
 
@@ -162,7 +196,7 @@ bun run start -- --non-interactive "rode os testes e corrija falhas"
 | `/help` | Lista todos os comandos disponíveis |
 | `/exit` | Encerra o REPL |
 
-> Durante uma geração ou comando longo, pressione `Ctrl+C` para interromper o turno atual sem corromper a sessão salva.
+> Durante uma geração ou comando longo, pressione `Ctrl+C` para interromper o turno atual sem corromper a sessão salva. Na TUI, `Ctrl+C` também limpa a linha de entrada quando há texto digitado.
 
 ---
 

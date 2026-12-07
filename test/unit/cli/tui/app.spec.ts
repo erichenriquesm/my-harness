@@ -1,0 +1,144 @@
+import { describe, expect, it } from "bun:test";
+import { PassThrough, Writable } from "node:stream";
+import { TuiApp } from "../../../../src/cli/tui/app.ts";
+import type { StatusState } from "../../../../src/cli/tui/model.ts";
+
+function makeStreams(): {
+  stdin: NodeJS.ReadStream;
+  stdout: NodeJS.WriteStream;
+  output: () => string;
+} {
+  const stdin = new PassThrough() as unknown as NodeJS.ReadStream;
+  stdin.isRaw = false;
+  stdin.setRawMode = () => stdin;
+
+  const chunks: string[] = [];
+  const stdout = new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(String(chunk));
+      callback();
+    },
+  }) as unknown as NodeJS.WriteStream;
+  stdout.columns = 72;
+  stdout.rows = 24;
+
+  return { stdin, stdout, output: () => chunks.join("") };
+}
+
+const STATUS: StatusState = {
+  model: "test-model",
+  reasoning: "auto",
+  permissionMode: "ask",
+  lastPromptTokens: 0,
+  totalTokens: 0,
+  contextWindowTokens: 10_000,
+};
+
+async function tick(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 30));
+}
+
+describe("TUI app input", () => {
+  it("keeps a multi-chunk bracketed paste in the editor without submitting", async () => {
+    const { stdin, stdout } = makeStreams();
+    const app = new TuiApp({ stdin, stdout, useColor: false, status: STATUS });
+    app.start();
+
+    const result = app.readLine("❯ ");
+    stdin.write("\x1b[200~first\r\nsec");
+    await tick();
+    stdin.write("ond\x1b[201~");
+    await tick();
+
+    expect(app.isReadingInput).toBe(true);
+    stdin.write("\r");
+    expect(await result).toBe("first\nsecond");
+    app.stop({ printTranscript: false });
+  });
+
+  it("keeps a large 40-line paste intact and submits only on explicit Enter", async () => {
+    const { stdin, stdout } = makeStreams();
+    const app = new TuiApp({ stdin, stdout, useColor: false, status: STATUS });
+    app.start();
+
+    const expected = Array.from(
+      { length: 40 },
+      (_, index) => `line${index + 1} ${"x".repeat(60)}`,
+    ).join("\n");
+    const result = app.readLine("❯ ");
+    stdin.write(`\x1b[200~${expected.replace(/\n/g, "\r\n")}\x1b[201~`);
+    await tick();
+
+    // The paste must not auto-submit; the whole body stays editable.
+    expect(app.isReadingInput).toBe(true);
+
+    stdin.write("\r");
+    expect(await result).toBe(expected);
+    app.stop({ printTranscript: false });
+  });
+
+  it("pans a pasted draft with PgUp instead of scrolling the transcript", async () => {
+    const { stdin, stdout, output } = makeStreams();
+    const app = new TuiApp({ stdin, stdout, useColor: false, status: STATUS });
+    app.start();
+
+    const expected = Array.from(
+      { length: 40 },
+      (_, index) => `line${index + 1} ${"x".repeat(40)}`,
+    ).join("\n");
+    const result = app.readLine("❯ ");
+    stdin.write(`\x1b[200~${expected.replace(/\n/g, "\r\n")}\x1b[201~`);
+    await tick();
+    expect(app.isReadingInput).toBe(true);
+
+    const before = output().length;
+    stdin.write("\x1b[5~");
+    await tick();
+
+    const fresh = output().slice(before);
+    // PgUp reveals the top of the draft; the tail (line40) is no longer drawn.
+    expect(fresh).toContain("line26 ");
+    expect(fresh).not.toContain("line40 ");
+
+    stdin.write("\x03");
+    await tick();
+    stdin.write("\x03");
+    expect(await result).toBeNull();
+    app.stop({ printTranscript: false });
+  });
+
+  it("inserts a newline on Shift+Enter and submits only on Enter", async () => {
+    const { stdin, stdout } = makeStreams();
+    const app = new TuiApp({ stdin, stdout, useColor: false, status: STATUS });
+    app.start();
+
+    const result = app.readLine("❯ ");
+    stdin.write("line1\x1b[13;2uline2");
+    await tick();
+    expect(app.isReadingInput).toBe(true);
+
+    stdin.write("\r");
+    expect(await result).toBe("line1\nline2");
+    app.stop({ printTranscript: false });
+  });
+
+  it("renders slash-command suggestions after typing /", async () => {
+    const { stdin, stdout, output } = makeStreams();
+    const app = new TuiApp({ stdin, stdout, useColor: false, status: STATUS });
+    app.start();
+
+    const result = app.readLine("❯ ");
+    stdin.write("/");
+    await tick();
+
+    const rendered = output();
+    expect(rendered).toContain("/help");
+    expect(rendered).toContain("/model");
+
+    stdin.write("\x03");
+    await tick();
+    stdin.write("\x03");
+    expect(await result).toBeNull();
+    app.stop({ printTranscript: false });
+  });
+});

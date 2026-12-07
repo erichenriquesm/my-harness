@@ -5,10 +5,14 @@ import { runOneShot } from "./cli/oneShotRunner.ts";
 import { runRepl } from "./cli/replRunner.ts";
 import { TerminalApprovalPrompter } from "./cli/terminalApprovalPrompter.ts";
 import { TerminalRenderer } from "./cli/terminalRenderer.ts";
+import { TuiApp } from "./cli/tui/app.ts";
+import { TuiApprovalPrompter } from "./cli/tui/approval.ts";
+import { TuiRenderer } from "./cli/tui/renderer.ts";
+import { runTui } from "./cli/tui/runner.ts";
 import { loadConfig, readUserConfig, saveUserConfig } from "./config/loadConfig.ts";
 import type { PermissionMode, ReasoningEffort } from "./core/types.ts";
 import { createLlmProvider } from "./llm/providerRegistry.ts";
-import type { Clock, IdGenerator, LlmProvider } from "./runtime/contracts.ts";
+import type { ApprovalPrompter, Clock, IdGenerator, LlmProvider, UiRenderer } from "./runtime/contracts.ts";
 import { SerializedApprovalPrompter } from "./runtime/serializedApprovalPrompter.ts";
 import { openOrCreateSession } from "./runtime/sessionManager.ts";
 import { orchestrateSubagents } from "./runtime/subagentOrchestrator.ts";
@@ -39,6 +43,7 @@ interface ParsedArgs {
   readonly reasoningOverride?: string;
   readonly permissionModeOverride?: string;
   readonly nonInteractive: boolean;
+  readonly noTui: boolean;
   readonly help: boolean;
   readonly prompt?: string;
 }
@@ -53,6 +58,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let reasoningOverride: string | undefined;
   let permissionModeOverride: string | undefined;
   let nonInteractive = false;
+  let noTui = false;
   let help = false;
   const positional: string[] = [];
 
@@ -68,6 +74,10 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     }
     if (arg === "--non-interactive") {
       nonInteractive = true;
+      continue;
+    }
+    if (arg === "--no-tui") {
+      noTui = true;
       continue;
     }
     if (arg === "--help" || arg === "-h") {
@@ -111,6 +121,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     reasoningOverride,
     permissionModeOverride,
     nonInteractive,
+    noTui,
     help,
     prompt: positional.length > 0 ? positional.join(" ") : undefined,
   };
@@ -156,6 +167,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
         "  --reasoning <level>        Set reasoning (off | low | medium | high | auto)",
         "  --permission-mode <mode>   Set permission mode (ask | auto-edit | autonomous)",
         "  --non-interactive          Auto-deny sensitive commands without prompting",
+        "  --no-tui                   Disable the full-screen TUI and use the classic REPL",
         "  --help, -h                 Show help",
         "",
       ].join("\n"),
@@ -302,10 +314,38 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
       idGenerator,
     });
 
-  const renderer = new TerminalRenderer();
-  const approvalPrompter = new SerializedApprovalPrompter(
-    new TerminalApprovalPrompter({ nonInteractive: args.nonInteractive }),
-    () => renderer.clearTransient(),
+  const tuiEnabled =
+    !args.prompt &&
+    !args.noTui &&
+    Boolean(process.stdin.isTTY) &&
+    Boolean(process.stdout.isTTY) &&
+    env.HARNESS_TUI !== "0" &&
+    env.HARNESS_TUI !== "false";
+
+  const classicRenderer = new TerminalRenderer();
+  const tuiApp = tuiEnabled
+    ? new TuiApp({
+        status: {
+          model: session.model,
+          reasoning: session.reasoningEffort,
+          permissionMode: session.permissionMode ?? "ask",
+          lastPromptTokens: session.tokenUsage.lastPromptTokens,
+          totalTokens: session.tokenUsage.totalTokens,
+          contextWindowTokens: config.contextWindowTokens,
+          sessionId: session.id,
+          gitBranch,
+        },
+      })
+    : undefined;
+  const tuiRenderer = tuiApp ? new TuiRenderer(tuiApp) : undefined;
+  const uiRenderer: UiRenderer = tuiRenderer ?? classicRenderer;
+  const approvalPrompter: ApprovalPrompter = new SerializedApprovalPrompter(
+    tuiApp
+      ? new TuiApprovalPrompter(tuiApp)
+      : new TerminalApprovalPrompter({ nonInteractive: args.nonInteractive }),
+    tuiApp
+      ? () => tuiApp.renderNow()
+      : () => classicRenderer.clearTransient(),
   );
 
   const deps = {
@@ -314,7 +354,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
     approvalPrompter,
     sessionStore,
     auditLogger,
-    uiRenderer: renderer,
+    uiRenderer,
     clock,
     idGenerator,
   };
@@ -334,7 +374,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
         approvalPrompter,
         sessionStore,
         auditLogger,
-        uiRenderer: renderer,
+        uiRenderer,
         clock,
         idGenerator,
         contextWindowTokens: config.contextWindowTokens,
@@ -354,10 +394,25 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
       maxIterations: config.maxIterations,
       gitBranch,
       projectInstructions,
-      renderer,
+      renderer: classicRenderer,
       deps,
       runSubagents,
     });
+  }
+
+  if (tuiApp && tuiRenderer) {
+    await runTui({
+      session,
+      contextWindowTokens: config.contextWindowTokens,
+      maxIterations: config.maxIterations,
+      gitBranch,
+      projectInstructions,
+      app: tuiApp,
+      renderer: tuiRenderer,
+      deps,
+      runSubagents,
+    });
+    return 0;
   }
 
   await runRepl({
@@ -366,7 +421,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
     maxIterations: config.maxIterations,
     gitBranch,
     projectInstructions,
-    renderer,
+    renderer: classicRenderer,
     deps,
     runSubagents,
   });

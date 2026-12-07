@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { PassThrough } from "node:stream";
-import { computeVisualLayout, parseKeyTokens, readTtyPromptInput } from "../../../src/cli/replInput.ts";
+import { computeVisualLayout, KeyDecoder, parseKeyTokens, readTtyPromptInput } from "../../../src/cli/replInput.ts";
 
 describe("replInput", () => {
   it("parses Shift+Enter, Alt+Enter, Ctrl+J as newline and Enter as submit", () => {
@@ -21,6 +21,49 @@ describe("replInput", () => {
       { type: "backspace" },
       { type: "left" },
     ]);
+  });
+
+  it("keeps a multi-chunk bracketed paste as text and never submits mid-paste", () => {
+    const decoder = new KeyDecoder();
+    expect(decoder.push("\x1b[200~line1\r\nli")).toEqual([]);
+    expect(decoder.push("ne2\r\nline3\x1b[201~")).toEqual([
+      { type: "text", text: "line1\nline2\nline3" },
+    ]);
+    expect(decoder.push("\r")).toEqual([{ type: "submit" }]);
+  });
+
+  it("reassembles a paste end marker split across reads", () => {
+    const decoder = new KeyDecoder();
+    expect(decoder.push("\x1b[200~abc\x1b[20")).toEqual([]);
+    expect(decoder.push("1~")).toEqual([{ type: "text", text: "abc" }]);
+    expect(decoder.push("\r")).toEqual([{ type: "submit" }]);
+  });
+
+  it("treats raw multi-line pastes as text instead of Enter", () => {
+    const decoder = new KeyDecoder();
+    const body = `${"x".repeat(80)}\r\nsecond\r\n`;
+    const tokens = decoder.push(body);
+    expect(tokens).toEqual([{ type: "text", text: `${"x".repeat(80)}\nsecond\n` }]);
+    expect(tokens.some((token) => token.type === "submit")).toBe(false);
+
+    expect(new KeyDecoder().push("a\r\nb")).toEqual([{ type: "text", text: "a\nb" }]);
+  });
+
+  it("recognizes Shift+Enter variants, including split and colon-parameter encodings", () => {
+    expect(parseKeyTokens("\x1b[13;2u")).toEqual([{ type: "newline" }]);
+    expect(parseKeyTokens("\x1b[13;2:1u")).toEqual([{ type: "newline" }]);
+    expect(parseKeyTokens("\x1b[13;2~")).toEqual([{ type: "newline" }]);
+
+    const decoder = new KeyDecoder();
+    expect(decoder.push("\x1b[13;")).toEqual([]);
+    expect(decoder.push("2u")).toEqual([{ type: "newline" }]);
+  });
+
+  it("recognizes page keys with modifiers and mouse-wheel scrolling", () => {
+    expect(parseKeyTokens("\x1b[5;1~")).toEqual([{ type: "pageUp" }]);
+    expect(parseKeyTokens("\x1b[6;2~")).toEqual([{ type: "pageDown" }]);
+    expect(parseKeyTokens("\x1b[<64;10;5M")).toEqual([{ type: "scrollUp" }]);
+    expect(parseKeyTokens("\x1b[<65;10;5M")).toEqual([{ type: "scrollDown" }]);
   });
 
   it("computes visual cursor layout across multiline and wrapped lines", () => {
