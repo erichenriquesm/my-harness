@@ -63,6 +63,28 @@ describe("slashCommands", () => {
     expect(exitRes.exit).toBe(true);
   });
 
+  it.each([
+    ["gemini", "gemini-3.8-flash", "gpt-5.6-sol"],
+    ["openai", "gpt-5.6-sol", "gemini-3.8-flash"],
+    ["gpt", "gpt-5.6-sol", "gemini-3.8-flash"],
+    ["anthropic", "claude-opus-4-6", "gemini-3.8-flash"],
+    ["claude", "claude-opus-4-6", "gemini-3.8-flash"],
+  ])("offers models for the active provider %s", async (provider, model, otherModel) => {
+    const out = makeMemoryStdout();
+    const result = await handleSlashCommand("/model", {
+      session: makeSession(),
+      provider,
+      contextWindowTokens: 1000,
+      sessionStore: new FakeSessionStore(),
+      stdout: out.stream,
+      ask: async () => "1",
+    });
+
+    expect(result.session.model).toBe(model);
+    expect(out.getText()).toContain(`Select model for ${provider}`);
+    expect(out.getText()).not.toContain(otherModel);
+  });
+
   it("supports interactive select mode for /model and /reasoning", async () => {
     const store = new FakeSessionStore();
     let session = makeSession();

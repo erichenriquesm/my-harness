@@ -9,6 +9,7 @@ import type { TerminalRenderer } from "./terminalRenderer.ts";
 
 export interface ReplOptions {
   readonly session: Session;
+  readonly provider?: string;
   readonly contextWindowTokens: number;
   readonly maxIterations: number;
   readonly gitBranch?: string;
@@ -171,6 +172,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
 
       const slash = await handleSlashCommand(trimmed, {
         session: currentSession,
+        provider: options.provider,
         contextWindowTokens: options.contextWindowTokens,
         sessionStore: options.deps.sessionStore,
         stdout,

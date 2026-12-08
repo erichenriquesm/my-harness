@@ -7,12 +7,35 @@ const VALID_REASONING = new Set<ReasoningEffort>(REASONING_LEVELS);
 const PERMISSION_MODES: readonly PermissionMode[] = ["ask", "auto-edit", "autonomous"];
 const VALID_PERMISSION_MODES = new Set<PermissionMode>(PERMISSION_MODES);
 
-const DEFAULT_MODEL_CHOICES: readonly string[] = [
+const GEMINI_MODEL_CHOICES: readonly string[] = [
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.1-pro-preview",
   "gemini-3.5-flash-lite",
   "gemini-3.5-flash",
   "gemini-3-flash-preview",
   "gemini-3.5-pro",
+  "gemini-2.5-flash",
 ];
+const ANTHROPIC_MODEL_CHOICES = [
+  "claude-opus-4-6",
+  "claude-sonnet-4-6",
+  "claude-haiku-4-5-20251001",
+];
+const OPENAI_MODEL_CHOICES = [
+  "gpt-5.6-sol",
+  "gpt-5.6-terra",
+  "gpt-5.5",
+  "gpt-4.1",
+  "gpt-4o",
+];
+const MODEL_CHOICES_BY_PROVIDER = new Map<string, readonly string[]>([
+  ["gemini", GEMINI_MODEL_CHOICES],
+  ["anthropic", ANTHROPIC_MODEL_CHOICES],
+  ["claude", ANTHROPIC_MODEL_CHOICES],
+  ["openai", OPENAI_MODEL_CHOICES],
+  ["gpt", OPENAI_MODEL_CHOICES],
+]);
 
 export interface SlashCommandInfo {
   readonly name: string;
@@ -52,6 +75,7 @@ export function filterSlashCommands(prefix: string): readonly SlashCommandInfo[]
 
 export interface SlashCommandContext {
   readonly session: Session;
+  readonly provider?: string;
   readonly contextWindowTokens: number;
   readonly sessionStore: SessionStore;
   readonly stdout: NodeJS.WriteStream;
@@ -280,16 +304,17 @@ export async function handleSlashCommand(
   if (cmd === "/model") {
     let selectedModel = arg;
     if (selectedModel.length === 0) {
+      const provider = ctx.provider ?? "gemini";
+      const choices = ctx.modelChoices ?? MODEL_CHOICES_BY_PROVIDER.get(provider) ?? [];
       if (!ctx.ask) {
         ctx.stdout.write(`Current model: ${ctx.session.model}\n`);
+        if (choices.length > 0) {
+          ctx.stdout.write(`Models for ${provider}: ${choices.join(", ")}\n`);
+        }
         return { handled: true, session: ctx.session };
       }
-      const baseChoices = ctx.modelChoices ?? DEFAULT_MODEL_CHOICES;
-      const choices = baseChoices.includes(ctx.session.model)
-        ? baseChoices
-        : [ctx.session.model, ...baseChoices];
       const picked = await selectFromList(
-        "Select model",
+        `Select model for ${provider}`,
         choices,
         ctx.session.model,
         ctx.stdout,

@@ -59,11 +59,20 @@ describe("AnthropicLlmProvider & OpenAILlmProvider integration", () => {
     }
   });
 
-  it("OpenAILlmProvider streams text, tool_calls, and usage via SSE", async () => {
+  it.each([
+    { model: "gpt-4.1", effort: "medium", expected: "medium" },
+    { model: "gpt-5.6-sol", effort: "auto", expected: "none" },
+    { model: "gpt-5.6-sol", effort: "off", expected: "none" },
+  ] as const)("OpenAILlmProvider streams text, tool_calls, and usage for %s", async ({ model, effort, expected }) => {
     server = Bun.serve({
       port: 0,
-      fetch(req) {
+      async fetch(req) {
         expect(req.headers.get("authorization")).toBe("Bearer sk-openai-test");
+        expect(await req.json()).toMatchObject({
+          model,
+          reasoning_effort: expected,
+          tools: [{ type: "function", function: { name: "readFile" } }],
+        });
         const sse = [
           `data: ${JSON.stringify({ choices: [{ delta: { content: "Checking " }, finish_reason: null }] })}\n\n`,
           `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name: "readFile", arguments: '{"path":' } }] }, finish_reason: null }] })}\n\n`,
@@ -84,8 +93,8 @@ describe("AnthropicLlmProvider & OpenAILlmProvider integration", () => {
 
     const events = [];
     for await (const ev of provider.streamTurn({
-      model: "gpt-4.1",
-      reasoningEffort: "medium",
+      model,
+      reasoningEffort: effort,
       messages: [{ id: "u1", role: "user", content: "Check a.ts", createdAt: "2026-12-05T21:00:00Z" }],
       tools: [{ name: "readFile", description: "Read", parametersJsonSchema: { type: "object" } }],
     })) {

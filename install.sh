@@ -69,7 +69,7 @@ if [[ "$CONFIGURE_NOW" =~ ^[SsYy]$ ]]; then
     read -p "API Key do provedor $PROVIDER: " API_KEY
 
     if [ -n "$API_KEY" ]; then
-        bun run "$MAIN_FILE" config --provider "$PROVIDER" --model "$MODEL" --api-key "$API_KEY"
+        "$DIST_BIN" config --provider "$PROVIDER" --model "$MODEL" --api-key "$API_KEY"
         echo -e "${GREEN}✓ Configuração salva com sucesso!${NC}"
     else
         echo -e "${RED}API Key vazia. Você poderá configurar depois com 'harness config --provider ... --model ... --api-key ...'${NC}"

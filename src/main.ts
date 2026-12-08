@@ -403,6 +403,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
   if (tuiApp && tuiRenderer) {
     await runTui({
       session,
+      provider: config.provider,
       contextWindowTokens: config.contextWindowTokens,
       maxIterations: config.maxIterations,
       gitBranch,
@@ -417,6 +418,7 @@ export async function runCli(argv: readonly string[], overrides: RunCliOverrides
 
   await runRepl({
     session,
+    provider: config.provider,
     contextWindowTokens: config.contextWindowTokens,
     maxIterations: config.maxIterations,
     gitBranch,

@@ -16,6 +16,7 @@ import type { TuiRenderer } from "./renderer.ts";
 
 export interface RunTuiOptions {
   readonly session: Session;
+  readonly provider?: string;
   readonly contextWindowTokens: number;
   readonly maxIterations: number;
   readonly gitBranch?: string;
@@ -137,6 +138,7 @@ export async function runTui(options: RunTuiOptions): Promise<void> {
 
       const slash = await handleSlashCommand(trimmed, {
         session: currentSession,
+        provider: options.provider,
         contextWindowTokens: options.contextWindowTokens,
         sessionStore: options.deps.sessionStore,
         stdout: app.slashStdout(),

@@ -3,6 +3,7 @@ import type {
   LlmStreamEvent,
   LlmTurnInput,
   Message,
+  ReasoningEffort,
   ToolCall,
 } from "../../core/types.ts";
 import type { IdGenerator, LlmProvider } from "../../runtime/contracts.ts";
@@ -19,6 +20,15 @@ export interface OpenAIProviderOptions {
 
 const DEFAULT_BASE_URL = "https://api.openai.com";
 const DEFAULT_TIMEOUT_MS = 60_000;
+
+function mapReasoningEffort(input: LlmTurnInput): Exclude<ReasoningEffort, "off" | "auto"> | "none" | undefined {
+  const { model, reasoningEffort, tools } = input;
+  if (model === "gpt-5.6-sol") {
+    // Chat Completions accepts function tools on this model only with reasoning disabled.
+    if (reasoningEffort === "off" || (reasoningEffort === "auto" && tools.length > 0)) return "none";
+  }
+  return reasoningEffort === "off" || reasoningEffort === "auto" ? undefined : reasoningEffort;
+}
 
 function mapMessagesToOpenAI(messages: readonly Message[]): Record<string, unknown>[] {
   const mapped: Record<string, unknown>[] = [];
@@ -81,12 +91,7 @@ export class OpenAILlmProvider implements LlmProvider {
   }
 
   async *streamTurn(input: LlmTurnInput, signal?: AbortSignal): AsyncIterable<LlmStreamEvent> {
-    const reasoningEffort =
-      input.reasoningEffort === "low" ||
-      input.reasoningEffort === "medium" ||
-      input.reasoningEffort === "high"
-        ? input.reasoningEffort
-        : undefined;
+    const reasoningEffort = mapReasoningEffort(input);
 
     const body: Record<string, unknown> = {
       model: input.model,
