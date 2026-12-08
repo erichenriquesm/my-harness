@@ -1,10 +1,11 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { PassThrough, Writable } from "node:stream";
 import type { Session } from "../../../src/core/types.ts";
 import { TuiApp } from "../../../src/cli/tui/app.ts";
 import { TuiApprovalPrompter } from "../../../src/cli/tui/approval.ts";
 import { TuiRenderer } from "../../../src/cli/tui/renderer.ts";
 import { runTui } from "../../../src/cli/tui/runner.ts";
+import { GeminiLlmProvider } from "../../../src/llm/gemini/geminiProvider.ts";
 import {
   FakeAuditLogger,
   FakeClock,
@@ -52,8 +53,17 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void
   }
 }
 
+let server: ReturnType<typeof Bun.serve> | undefined;
+afterEach(() => {
+  server?.stop(true);
+  server = undefined;
+});
+
 describe("TUI runner integration", () => {
-  it("runs a turn, streams text into the transcript and prints it on exit", async () => {
+  it.each([
+    { scenario: "a completed turn", stall: false },
+    { scenario: "a stalled Gemini stream", stall: true },
+  ])("exits with Ctrl+C after $scenario", async ({ stall }) => {
     const stdin = new PassThrough() as unknown as NodeJS.ReadStream;
     stdin.isRaw = false;
     stdin.setRawMode = () => stdin;
@@ -75,7 +85,25 @@ describe("TUI runner integration", () => {
       },
     });
 
-    const llm = new FakeLlmProvider([
+    if (stall) {
+      const chunk = { candidates: [{ content: { role: "model", parts: [{ text: "Partial response" }] } }] };
+      server = Bun.serve({
+        port: 0,
+        fetch() {
+          return new Response(new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
+            },
+          }), { headers: { "content-type": "text/event-stream" } });
+        },
+      });
+    }
+
+    const llm = server ? new GeminiLlmProvider({
+      apiKey: "test-key",
+      baseUrl: `http://127.0.0.1:${server.port}`,
+      idGenerator: new FakeIdGenerator(),
+    }) : new FakeLlmProvider([
       async () => [
         { type: "text_delta", text: "Done reading." },
         {
@@ -112,23 +140,25 @@ describe("TUI runner integration", () => {
     await waitFor(() => app.isReadingInput);
     stdin.write("hello\r");
 
-    await waitFor(() =>
-      app.transcript.lines.some((line) => line.text.includes("Done reading."))
-    );
+    await waitFor(() => stdout.output().includes(stall ? "Partial response" : "Done reading."));
+    if (stall) {
+      expect(app.isReadingInput).toBe(false);
+      stdin.write("\x1b[99;5u");
+    }
     await waitFor(() => app.isReadingInput);
 
-    stdin.write("/exit\r");
+    stdin.write("\x03");
     await runPromise;
 
     const rendered = stdout.output();
     expect(rendered).toContain("my-harness ready");
     expect(rendered).toContain("❯ hello");
-    expect(rendered).toContain("Done reading.");
+    expect(rendered).toContain(stall ? "Partial response" : "Done reading.");
     expect(rendered).toContain("── transcript ──");
 
     const lines = app.transcript.lines.map((line) => line.text);
     expect(lines).toContain("❯ hello");
-    expect(lines).toContain("◆ Done reading.");
+    expect(lines).toContain(stall ? "[interrupted]" : "◆ Done reading.");
     expect(lines.some((line) => line.startsWith("[context:"))).toBe(true);
   });
 });

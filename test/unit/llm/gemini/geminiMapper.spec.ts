@@ -20,6 +20,23 @@ describe("TU-08: geminiMapper", () => {
     expect(cfg3?.thinkingBudget).toBeUndefined();
   });
 
+  it.each([
+    ["gemini-3.5-flash-lite", "off", ThinkingLevel.MINIMAL],
+    ["gemini-3-pro-preview", "off", ThinkingLevel.LOW],
+    ["gemini-3-pro-preview", "medium", ThinkingLevel.LOW],
+    ["gemini-3.1-pro-preview", "medium", ThinkingLevel.MEDIUM],
+  ] as const)("maps %s with %s to a supported thinking level", (model, effort, level) => {
+    expect(buildThinkingConfig(model, effort)?.thinkingLevel).toBe(level);
+  });
+
+  it("uses the minimum budget when thinking cannot be disabled on Gemini 2.5 Pro", () => {
+    expect(buildThinkingConfig("gemini-2.5-pro", "off")).toEqual({
+      thinkingBudget: 128,
+      includeThoughts: false,
+    });
+    expect(buildThinkingConfig("gemini-2.5-flash", "off")?.thinkingBudget).toBe(0);
+  });
+
   it("preserves thoughtSignature via providerMetadata for same model family and drops on family switch", () => {
     const messages: Message[] = [
       { id: "s1", role: "system", content: "System instructions", createdAt: "2026-12-05T20:00:00Z" },

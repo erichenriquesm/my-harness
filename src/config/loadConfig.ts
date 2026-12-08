@@ -18,6 +18,19 @@ const PROVIDER_API_KEY_ENV = new Map<string, string>([
   ["gpt", "OPENAI_API_KEY"],
 ]);
 
+function canonicalProvider(provider: string): string {
+  if (provider === "claude") return "anthropic";
+  if (provider === "gpt") return "openai";
+  return provider;
+}
+
+function modelMatchesProvider(model: string, provider: string): boolean {
+  if (/^(?:models\/)?gemini-/i.test(model)) return provider === "gemini";
+  if (/^claude-/i.test(model)) return provider === "anthropic";
+  if (/^(?:gpt-|o[134](?:-|$))/i.test(model)) return provider === "openai";
+  return true;
+}
+
 export interface LoadConfigOptions {
   readonly env?: Record<string, string | undefined>;
   readonly harnessHomeDir?: string;
@@ -136,8 +149,11 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<Harne
     userConfig.provider ||
     "gemini";
 
+  const providerFamily = canonicalProvider(provider);
+  const savedProviderFamily = canonicalProvider(userConfig.provider || "gemini");
+  const savedApiKey = providerFamily === savedProviderFamily ? userConfig.apiKey : undefined;
   const apiKeyEnvName = PROVIDER_API_KEY_ENV.get(provider) ?? `${provider.toUpperCase()}_API_KEY`;
-  const apiKey = env[apiKeyEnvName]?.trim() || userConfig.apiKey || "";
+  const apiKey = env[apiKeyEnvName]?.trim() || savedApiKey || "";
   if (apiKey.length === 0) {
     throw new MissingConfigError(
       "MISSING_API_KEY",
@@ -145,16 +161,23 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<Harne
     );
   }
 
-  const model =
-    options.modelOverride?.trim() ||
-    env.HARNESS_MODEL?.trim() ||
-    userConfig.model ||
-    "";
+  const modelOverride = options.modelOverride?.trim();
+  const envModel = env.HARNESS_MODEL?.trim();
+  const hasCustomEndpoint = Boolean(env[`${providerFamily.toUpperCase()}_BASE_URL`]?.trim());
+  const isCompatible = (model: string): boolean => hasCustomEndpoint || modelMatchesProvider(model, providerFamily);
+  if (modelOverride && !isCompatible(modelOverride)) {
+    throw new MissingConfigError(
+      "MISSING_MODEL_CONFIG",
+      `Model "${modelOverride}" does not match provider "${provider}". Set --provider and --model to a compatible pair.`,
+    );
+  }
+
+  const model = modelOverride || [envModel, userConfig.model].find((candidate) => candidate && isCompatible(candidate)) || "";
 
   if (model.length === 0) {
     throw new MissingConfigError(
       "MISSING_MODEL_CONFIG",
-      "Model is not configured. Set HARNESS_MODEL, pass --model <id>, or set \"model\" in ~/.harness/config.json.",
+      `No compatible model is configured for provider "${provider}". Set HARNESS_MODEL, pass --model <id>, or set "model" in ~/.harness/config.json.`,
     );
   }
 

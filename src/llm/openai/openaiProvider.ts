@@ -2,13 +2,12 @@ import type {
   LlmFinishReason,
   LlmStreamEvent,
   LlmTurnInput,
-  Message,
-  ReasoningEffort,
   ToolCall,
 } from "../../core/types.ts";
 import type { IdGenerator, LlmProvider } from "../../runtime/contracts.ts";
-import { type RetryOptions, withAttemptTimeout, withRetryStream } from "../retry.ts";
+import { type RetryOptions, openStreamAttempt, withRetryStream } from "../retry.ts";
 import { classifyHttpLlmError, HttpStatusError, parseSseStream } from "../sse.ts";
+import { mapOpenAIRequest, mapFinishReason } from "./openaiMapper.ts";
 
 export interface OpenAIProviderOptions {
   readonly apiKey: string;
@@ -20,60 +19,6 @@ export interface OpenAIProviderOptions {
 
 const DEFAULT_BASE_URL = "https://api.openai.com";
 const DEFAULT_TIMEOUT_MS = 60_000;
-
-function mapReasoningEffort(input: LlmTurnInput): Exclude<ReasoningEffort, "off" | "auto"> | "none" | undefined {
-  const { model, reasoningEffort, tools } = input;
-  if (model === "gpt-5.6-sol") {
-    // Chat Completions accepts function tools on this model only with reasoning disabled.
-    if (reasoningEffort === "off" || (reasoningEffort === "auto" && tools.length > 0)) return "none";
-  }
-  return reasoningEffort === "off" || reasoningEffort === "auto" ? undefined : reasoningEffort;
-}
-
-function mapMessagesToOpenAI(messages: readonly Message[]): Record<string, unknown>[] {
-  const mapped: Record<string, unknown>[] = [];
-
-  for (const msg of messages) {
-    if (msg.role === "system" || msg.role === "user") {
-      mapped.push({ role: msg.role, content: msg.content });
-      continue;
-    }
-
-    if (msg.role === "tool") {
-      if (!msg.toolResult) continue;
-      mapped.push({
-        role: "tool",
-        tool_call_id: msg.toolResult.toolCallId,
-        content: msg.toolResult.output,
-      });
-      continue;
-    }
-
-    const toolCalls = msg.toolCalls?.map((call) => ({
-      id: call.id,
-      type: "function",
-      function: {
-        name: call.name,
-        arguments: JSON.stringify(call.args),
-      },
-    }));
-
-    mapped.push({
-      role: "assistant",
-      content: msg.content.length > 0 ? msg.content : null,
-      ...(toolCalls && toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
-    });
-  }
-
-  return mapped;
-}
-
-function mapFinishReason(raw: unknown): LlmFinishReason {
-  if (raw === "length") return "MAX_TOKENS";
-  if (raw === "tool_calls") return "TOOL_CALLS";
-  if (raw === "stop") return "STOP";
-  return "OTHER";
-}
 
 export class OpenAILlmProvider implements LlmProvider {
   private readonly apiKey: string;
@@ -91,51 +36,33 @@ export class OpenAILlmProvider implements LlmProvider {
   }
 
   async *streamTurn(input: LlmTurnInput, signal?: AbortSignal): AsyncIterable<LlmStreamEvent> {
-    const reasoningEffort = mapReasoningEffort(input);
+    const body = mapOpenAIRequest(input);
 
-    const body: Record<string, unknown> = {
-      model: input.model,
-      stream: true,
-      stream_options: { include_usage: true },
-      messages: mapMessagesToOpenAI(input.messages),
-      ...(input.tools.length > 0
-        ? {
-            tools: input.tools.map((t) => ({
-              type: "function",
-              function: {
-                name: t.name,
-                description: t.description,
-                parameters: t.parametersJsonSchema,
-              },
-            })),
+    const attempt = yield* withRetryStream(
+      () =>
+        openStreamAttempt(this.timeoutMs, "OpenAI request timed out", signal, async (attemptSignal) => {
+          const res = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${this.apiKey}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify(body),
+            signal: attemptSignal,
+          });
+          if (!res.ok) {
+            const errText = await res.text();
+            throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
           }
-        : {}),
-      ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-    };
+          return res;
+        }),
+      classifyHttpLlmError,
+      this.retryOptions,
+      signal,
+    );
 
     try {
-      const response = yield* withRetryStream(
-        () =>
-          withAttemptTimeout(this.timeoutMs, "OpenAI request timed out", signal, async (attemptSignal) => {
-            const res = await fetch(`${this.baseUrl}/v1/chat/completions`, {
-              method: "POST",
-              headers: {
-                authorization: `Bearer ${this.apiKey}`,
-                "content-type": "application/json",
-              },
-              body: JSON.stringify(body),
-              signal: attemptSignal,
-            });
-            if (!res.ok) {
-              const errText = await res.text();
-              throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
-            }
-            return res;
-          }),
-        classifyHttpLlmError,
-        this.retryOptions,
-        signal,
-      );
+      const response = attempt.stream;
 
       if (!response.body) {
         throw new Error("OpenAI response missing stream body.");
@@ -221,6 +148,8 @@ export class OpenAILlmProvider implements LlmProvider {
         finishReason = "TOOL_CALLS";
       }
 
+      attempt.signal.throwIfAborted();
+
       yield {
         type: "turn_complete",
         content,
@@ -230,7 +159,9 @@ export class OpenAILlmProvider implements LlmProvider {
         ...(hasIncompleteToolCall ? { hasIncompleteToolCall } : {}),
       };
     } catch (error) {
-      throw classifyHttpLlmError(error);
+      throw classifyHttpLlmError(attempt.signal.aborted ? attempt.signal.reason : error);
+    } finally {
+      attempt.close();
     }
   }
 }

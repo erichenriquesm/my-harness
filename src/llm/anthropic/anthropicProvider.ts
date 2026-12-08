@@ -2,13 +2,12 @@ import type {
   LlmFinishReason,
   LlmStreamEvent,
   LlmTurnInput,
-  Message,
-  ReasoningEffort,
   ToolCall,
 } from "../../core/types.ts";
 import type { IdGenerator, LlmProvider } from "../../runtime/contracts.ts";
-import { type RetryOptions, withAttemptTimeout, withRetryStream } from "../retry.ts";
+import { type RetryOptions, openStreamAttempt, withRetryStream } from "../retry.ts";
 import { classifyHttpLlmError, HttpStatusError, parseSseStream } from "../sse.ts";
+import { mapAnthropicRequest, mapStopReason } from "./anthropicMapper.ts";
 
 export interface AnthropicProviderOptions {
   readonly apiKey: string;
@@ -21,84 +20,6 @@ export interface AnthropicProviderOptions {
 const DEFAULT_BASE_URL = "https://api.anthropic.com";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const ANTHROPIC_VERSION = "2023-06-01";
-const THINKING_BUDGETS: Record<Exclude<ReasoningEffort, "off" | "auto">, number> = {
-  low: 1024,
-  medium: 4096,
-  high: 16384,
-};
-
-function mapMessagesToAnthropic(messages: readonly Message[]): {
-  readonly system?: string;
-  readonly messages: Record<string, unknown>[];
-} {
-  const systemParts: string[] = [];
-  const mapped: Record<string, unknown>[] = [];
-
-  for (const msg of messages) {
-    if (msg.role === "system") {
-      if (msg.content.trim().length > 0) systemParts.push(msg.content);
-      continue;
-    }
-
-    if (msg.role === "user") {
-      mapped.push({ role: "user", content: [{ type: "text", text: msg.content }] });
-      continue;
-    }
-
-    if (msg.role === "tool") {
-      if (!msg.toolResult) continue;
-      mapped.push({
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: msg.toolResult.toolCallId,
-            content: msg.toolResult.output,
-            is_error: !msg.toolResult.ok,
-          },
-        ],
-      });
-      continue;
-    }
-
-    const meta = msg.providerMetadata;
-    if (meta && Array.isArray(meta.anthropicBlocks) && meta.anthropicBlocks.length > 0) {
-      mapped.push({ role: "assistant", content: meta.anthropicBlocks });
-      continue;
-    }
-
-    const blocks: Record<string, unknown>[] = [];
-    if (msg.content.length > 0) {
-      blocks.push({ type: "text", text: msg.content });
-    }
-    if (msg.toolCalls) {
-      for (const call of msg.toolCalls) {
-        blocks.push({
-          type: "tool_use",
-          id: call.id,
-          name: call.name,
-          input: call.args,
-        });
-      }
-    }
-    if (blocks.length > 0) {
-      mapped.push({ role: "assistant", content: blocks });
-    }
-  }
-
-  return {
-    system: systemParts.length > 0 ? systemParts.join("\n\n") : undefined,
-    messages: mapped,
-  };
-}
-
-function mapStopReason(reason: unknown): LlmFinishReason {
-  if (reason === "max_tokens") return "MAX_TOKENS";
-  if (reason === "tool_use") return "TOOL_CALLS";
-  if (reason === "end_turn") return "STOP";
-  return "OTHER";
-}
-
 export class AnthropicLlmProvider implements LlmProvider {
   private readonly apiKey: string;
   private readonly idGenerator: IdGenerator;
@@ -115,54 +36,34 @@ export class AnthropicLlmProvider implements LlmProvider {
   }
 
   async *streamTurn(input: LlmTurnInput, signal?: AbortSignal): AsyncIterable<LlmStreamEvent> {
-    const { system, messages } = mapMessagesToAnthropic(input.messages);
-    const thinkingBudget =
-      input.reasoningEffort !== "off" && input.reasoningEffort !== "auto"
-        ? THINKING_BUDGETS[input.reasoningEffort]
-        : undefined;
+    const body = mapAnthropicRequest(input);
 
-    const body: Record<string, unknown> = {
-      model: input.model,
-      max_tokens: thinkingBudget ? thinkingBudget + 4096 : 8192,
-      stream: true,
-      messages,
-      ...(system ? { system } : {}),
-      ...(input.tools.length > 0
-        ? {
-            tools: input.tools.map((t) => ({
-              name: t.name,
-              description: t.description,
-              input_schema: t.parametersJsonSchema,
-            })),
+    const attempt = yield* withRetryStream(
+      () =>
+        openStreamAttempt(this.timeoutMs, "Anthropic request timed out", signal, async (attemptSignal) => {
+          const res = await fetch(`${this.baseUrl}/v1/messages`, {
+            method: "POST",
+            headers: {
+              "x-api-key": this.apiKey,
+              "anthropic-version": ANTHROPIC_VERSION,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify(body),
+            signal: attemptSignal,
+          });
+          if (!res.ok) {
+            const errText = await res.text();
+            throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
           }
-        : {}),
-      ...(thinkingBudget ? { thinking: { type: "enabled", budget_tokens: thinkingBudget } } : {}),
-    };
+          return res;
+        }),
+      classifyHttpLlmError,
+      this.retryOptions,
+      signal,
+    );
 
     try {
-      const response = yield* withRetryStream(
-        () =>
-          withAttemptTimeout(this.timeoutMs, "Anthropic request timed out", signal, async (attemptSignal) => {
-            const res = await fetch(`${this.baseUrl}/v1/messages`, {
-              method: "POST",
-              headers: {
-                "x-api-key": this.apiKey,
-                "anthropic-version": ANTHROPIC_VERSION,
-                "content-type": "application/json",
-              },
-              body: JSON.stringify(body),
-              signal: attemptSignal,
-            });
-            if (!res.ok) {
-              const errText = await res.text();
-              throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
-            }
-            return res;
-          }),
-        classifyHttpLlmError,
-        this.retryOptions,
-        signal,
-      );
+      const response = attempt.stream;
 
       if (!response.body) {
         throw new Error("Anthropic response missing stream body.");
@@ -253,6 +154,8 @@ export class AnthropicLlmProvider implements LlmProvider {
         finishReason = "TOOL_CALLS";
       }
 
+      attempt.signal.throwIfAborted();
+
       yield {
         type: "turn_complete",
         content,
@@ -266,7 +169,9 @@ export class AnthropicLlmProvider implements LlmProvider {
         providerMetadata: blocks.length > 0 ? { anthropicBlocks: blocks } : undefined,
       };
     } catch (error) {
-      throw classifyHttpLlmError(error);
+      throw classifyHttpLlmError(attempt.signal.aborted ? attempt.signal.reason : error);
+    } finally {
+      attempt.close();
     }
   }
 }

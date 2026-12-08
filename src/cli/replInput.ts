@@ -62,6 +62,14 @@ export function parseKeyTokens(chunk: string): KeyToken[] {
         continue;
       }
 
+      // Ctrl+C via CSI u or xterm modifyOtherKeys. Ignore key release events.
+      const interrupt = /^\x1b\[(?:99(?::\d*)*;5(?::([123]))?u|27;5;99~)/.exec(chunk.slice(i));
+      if (interrupt) {
+        if (interrupt[1] !== "3") tokens.push({ type: "sigint" });
+        i += interrupt[0].length;
+        continue;
+      }
+
       // Plain Enter via CSI u (\x1b[13u or \x1b[13;1u)
       const plainCsiUMatch = /^\x1b\[13(?:;1)?(?::\d+)?u/.exec(chunk.slice(i));
       if (plainCsiUMatch) {

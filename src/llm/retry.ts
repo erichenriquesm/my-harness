@@ -51,24 +51,37 @@ function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/**
- * Executes an async operation with a per-attempt timeout linked to an optional external AbortSignal.
- */
-export async function withAttemptTimeout<T>(
+interface StreamAttempt<T> {
+  readonly stream: T;
+  readonly signal: AbortSignal;
+  close(): void;
+}
+
+/** Keeps the timeout and caller cancellation attached while the response is read. */
+export async function openStreamAttempt<T>(
   timeoutMs: number,
   timeoutMessage: string,
   signal: AbortSignal | undefined,
   operation: (attemptSignal: AbortSignal) => Promise<T>,
-): Promise<T> {
-  const attemptController = new AbortController();
-  const timer = setTimeout(() => attemptController.abort(new Error(timeoutMessage)), timeoutMs);
-  const onExternalAbort = () => attemptController.abort(signal?.reason);
-  signal?.addEventListener("abort", onExternalAbort, { once: true });
-  try {
-    return await operation(attemptController.signal);
-  } finally {
+): Promise<StreamAttempt<T>> {
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error(timeoutMessage)), timeoutMs);
+  const onExternalAbort = () => controller.abort(signal?.reason);
+  const close = () => {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onExternalAbort);
+    controller.abort();
+  };
+  signal?.addEventListener("abort", onExternalAbort, { once: true });
+  try {
+    const stream = await operation(controller.signal);
+    controller.signal.throwIfAborted();
+    return { stream, signal: controller.signal, close };
+  } catch (error) {
+    const failure = controller.signal.aborted ? controller.signal.reason : error;
+    close();
+    throw failure;
   }
 }
 

@@ -1,8 +1,25 @@
 # my-harness
 
-Coding Harness local para terminal em **Bun + TypeScript**, inspirado em ferramentas como Claude Code, OpenAI Codex e Gemini CLI. Possui **Agent Runtime próprio** (sem frameworks externos de agentes), **TUI em tela cheia** (com fallback para REPL clássico), interface one-shot com streaming, ferramentas locais completas, controle de permissões e arquitetura desacoplada de provedor de LLM.
+Harness experimental de agentes para terminal, escrito em Bun e TypeScript. O projeto implementa o próprio ciclo de execução para explorar como um agente combina chamadas ao modelo, ferramentas locais, aprovação humana e continuidade entre sessões. A interface oferece TUI em tela cheia, REPL e execução one-shot com streaming.
 
----
+## Como funciona o runtime
+
+A CLI seleciona o provedor, resolve a raiz do repositório e cria ou retoma uma sessão. O runtime recebe as dependências por contratos, incluindo provedor de LLM, registro de ferramentas, armazenamento, auditoria e interface de terminal. [Ponto de entrada](src/main.ts) · [Contratos do runtime](src/runtime/contracts.ts)
+
+```mermaid
+flowchart TD
+    CLI["TUI, REPL ou one-shot"] --> R["Runtime prepara o contexto"]
+    R --> M["Provedor transmite resposta e chamadas de ferramentas"]
+    M --> D{"Há chamadas de ferramentas?"}
+    D -->|Sim| P["Aplica política e solicita aprovação quando exigida"]
+    P --> T["Registra o resultado da chamada, incluindo recusas"]
+    T --> R
+    D -->|Não| S["Finaliza a resposta e salva a sessão"]
+```
+
+- **Ciclo do agente.** O runtime executa as chamadas de ferramenta do turno em sequência e devolve seus resultados ao modelo. O ciclo tem limite de iterações e recebe um sinal de cancelamento da interface. Os subagentes têm histórico próprio, lista de ferramentas permitidas e configuração de modelo. A orquestração paralela tem limite de três execuções simultâneas. [Ciclo de execução](src/runtime/runAgentTurn.ts) · [Subagentes](src/runtime/subagentOrchestrator.ts)
+- **Contexto.** Quando a última entrada medida atinge 80% da janela configurada, o runtime tenta resumir o histórico antigo com o modelo, preservando as mensagens de sistema e as mais recentes. Também tenta compactar e repetir a chamada se o provedor indicar excesso de contexto. A compactação requer histórico suficiente e pode perder detalhes da conversa anterior. [Compactação](src/runtime/compactContext.ts)
+- **Sessões e provedores.** As sessões ficam em arquivos JSON organizados por repositório. Gemini, Anthropic e OpenAI adaptam suas APIs ao contrato de streaming do runtime. O suporte a opções como nível de raciocínio depende do modelo e do adaptador. [Armazenamento](src/storage/jsonSessionStore.ts) · [Registro de provedores](src/llm/providerRegistry.ts)
 
 ## Instalação Rápida (CLI Global)
 
@@ -68,6 +85,10 @@ O Harness pode ser distribuído como um binário único, sem incluir o código-f
 | `anthropic` *(ou `claude`)* | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` |
 | `openai` *(ou `gpt`)* | `OPENAI_API_KEY` | `gpt-4.1` |
 
+O nível de raciocínio aceito varia por modelo. No adaptador OpenAI, o GPT-4.1 e o GPT-4o recebem pedidos sem o parâmetro de raciocínio. O GPT-5.6 Sol, o GPT-6 Sol e o GPT-6 Luna usam `reasoning_effort: "none"` quando o pedido inclui ferramentas. Modelos que exigem a Responses API para chamar ferramentas, como o GPT-6.2 Sol, ficam fora do fluxo com ferramentas do adaptador Chat Completions. [Compatibilidade da OpenAI](https://developers.openai.com/api/docs/guides/reasoning)
+
+No Anthropic, modelos com pensamento adaptativo recebem `thinking: { type: "adaptive" }` nos modos de raciocínio, com `output_config.effort` quando o nível é explícito. No Gemini, a família 2.5 usa orçamento de tokens e modelos mais recentes usam níveis. O modo `off` usa o menor nível aceito nas famílias em que o raciocínio não pode ser desligado. [Thinking no Claude](https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting) · [Thinking no Gemini](https://aistudio.google.com/docs/thinking)
+
 Exemplo de `.env`:
 ```env
 HARNESS_PROVIDER=gemini
@@ -85,7 +106,7 @@ HARNESS_PROVIDER=anthropic ANTHROPIC_API_KEY="sk-ant-..." HARNESS_MODEL="claude-
 HARNESS_PROVIDER=openai OPENAI_API_KEY="sk-..." HARNESS_MODEL="gpt-4.1" bun run start
 ```
 
-> **Prioridade e Segurança:** variáveis de ambiente (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) têm prioridade sobre `~/.harness/config.json`. As chaves nunca são gravadas em arquivos de sessão nem em logs de auditoria (onde são automaticamente redigidas).
+> **Prioridade e Segurança:** variáveis de ambiente (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) têm prioridade sobre `~/.harness/config.json`. O log de auditoria aplica redação aos resumos. Mensagens e resultados de ferramentas salvos na sessão podem conter dados do workspace.
 
 As preferências globais podem ser definidas em `~/.harness/config.json` ou pelo comando `harness config`.
 ```json
@@ -167,7 +188,7 @@ Ao rodar `harness` em um terminal interativo (TTY), a interface padrão é uma *
 | `↑` / `↓` | Histórico de prompts |
 | `PgUp` / `PgDn` | Rola o transcript — ou o rascunho, quando ele é maior que a área de entrada |
 | Mouse wheel | Rola o transcript — ou o rascunho, quando ele é maior que a área de entrada |
-| `Ctrl+C` | Limpa a entrada ou interrompe o turno em execução |
+| `Ctrl+C` | Interrompe o turno em execução, limpa um rascunho ou encerra quando a entrada já está vazia |
 | `Ctrl+D` | Sai quando a entrada está vazia |
 
 > `Shift+Enter` depende do terminal reportar a tecla de forma distinguível (protocolos CSI-u / `modifyOtherKeys`, suportados por Kitty, Ghostty, WezTerm, iTerm2 configurado etc.). Em terminais que enviam `Shift+Enter` igual a `Enter` (ex.: Terminal.app), as alternativas são `Alt/Option+Enter` e `\` + `Enter`.
@@ -215,14 +236,15 @@ Ao encerrar, a TUI restaura o terminal e imprime o transcript no scrollback norm
   - **`ask` *(padrão)*:** leitura e busca são livres no workspace; edições de arquivo e comandos de shell pedem confirmação humana (`[y]es / [a]lways this session / [N]o`), sempre exibindo uma nota lembrando como trocar o nível via `/mode`.
   - **`auto-edit`:** edições dentro do repositório rodam automaticamente; comandos de shell e ações sensíveis pedem confirmação.
   - **`autonomous`:** leitura, edições locais e comandos locais seguros rodam automaticamente; apenas ações destrutivas/remotas pedem confirmação.
-- **Confirmação obrigatória em todos os modos:** comandos destrutivos (`rm -rf`, `git reset --hard`, `git clean -f`, subshells suspeitas, comandos encadeados com `&&`/`;`), `git push` e acessos fora do repositório exigem aprovação explícita (e são bloqueados em `--non-interactive`).
-- **Sessões e logs globais:** salvos em `~/.harness/sessions/` e `~/.harness/logs/` indexados por repositório, com redação automática de chaves de API e tokens.
+- **Confirmação em todos os modos.** As operações reconhecidas pela política como sensíveis, incluindo `git push`, exigem confirmação. As ferramentas de arquivo também passam por verificação de caminho. Sem interação, o runtime recusa chamadas que dependem de aprovação. A política é uma camada de controle da aplicação. Comandos autorizados executam com as permissões do processo local. [Política de permissões](src/core/permissionPolicy.ts)
+- **Sessões e auditoria.** Os arquivos locais ficam em `~/.harness/sessions/` e `~/.harness/logs/`. A redação de segredos é aplicada ao resumo dos eventos de auditoria. [Auditoria](src/storage/jsonlAuditLogger.ts)
 
-### Arquitetura e Testes
-- **Provedores plugáveis:** `src/llm/providerRegistry.ts` permite registrar novos adapters (`LlmProvider`) além do Gemini (`src/llm/gemini/`).
-- **Rodar verificações:**
-  ```bash
-  bun test
-  bun test --coverage
-  bun run typecheck
-  ```
+## Testes
+
+```bash
+bun test
+bun test --coverage
+bun run typecheck
+```
+
+A suíte inclui testes unitários do runtime, compactação e permissões, testes de integração dos adaptadores e testes ponta a ponta da CLI. [Testes](test/)

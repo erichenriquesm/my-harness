@@ -9,7 +9,7 @@ import {
   mapMessagesToGemini,
   mapToolDefinitions,
 } from "./geminiMapper.ts";
-import { type RetryOptions, withAttemptTimeout, withRetryStream } from "../retry.ts";
+import { type RetryOptions, openStreamAttempt, withRetryStream } from "../retry.ts";
 
 export interface GeminiProviderOptions {
   readonly apiKey: string;
@@ -42,25 +42,27 @@ export class GeminiLlmProvider implements LlmProvider {
     const functionDeclarations = mapToolDefinitions(input.tools);
     const thinkingConfig = buildThinkingConfig(input.model, input.reasoningEffort, input.includeThoughts);
 
+    const attempt = yield* withRetryStream(
+      () =>
+        openStreamAttempt(this.timeoutMs, "Gemini request timed out", signal, (attemptSignal) =>
+          this.ai.models.generateContentStream({
+            model: input.model,
+            contents,
+            config: {
+              ...(systemInstruction ? { systemInstruction } : {}),
+              ...(functionDeclarations.length > 0 ? { tools: [{ functionDeclarations }] } : {}),
+              ...(thinkingConfig ? { thinkingConfig } : {}),
+              abortSignal: attemptSignal,
+            },
+          }),
+        ),
+      classifyGeminiError,
+      this.retryOptions,
+      signal,
+    );
+
     try {
-      const stream = yield* withRetryStream(
-        () =>
-          withAttemptTimeout(this.timeoutMs, "Gemini request timed out", signal, (attemptSignal) =>
-            this.ai.models.generateContentStream({
-              model: input.model,
-              contents,
-              config: {
-                ...(systemInstruction ? { systemInstruction } : {}),
-                ...(functionDeclarations.length > 0 ? { tools: [{ functionDeclarations }] } : {}),
-                ...(thinkingConfig ? { thinkingConfig } : {}),
-                abortSignal: attemptSignal,
-              },
-            }),
-          ),
-        classifyGeminiError,
-        this.retryOptions,
-        signal,
-      );
+      const stream = attempt.stream;
 
       let accumulatedText = "";
       const collectedParts: Part[] = [];
@@ -110,6 +112,8 @@ export class GeminiLlmProvider implements LlmProvider {
         finishReason = "TOOL_CALLS";
       }
 
+      attempt.signal.throwIfAborted();
+
       yield {
         type: "turn_complete",
         content: accumulatedText,
@@ -125,7 +129,9 @@ export class GeminiLlmProvider implements LlmProvider {
             : undefined,
       };
     } catch (error) {
-      throw classifyGeminiError(error);
+      throw classifyGeminiError(attempt.signal.aborted ? attempt.signal.reason : error);
+    } finally {
+      attempt.close();
     }
   }
 }

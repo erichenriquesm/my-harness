@@ -3,6 +3,16 @@ import { PassThrough } from "node:stream";
 import { computeVisualLayout, KeyDecoder, parseKeyTokens, readTtyPromptInput } from "../../../src/cli/replInput.ts";
 
 describe("replInput", () => {
+  it("recognizes Ctrl+C in raw and enhanced keyboard protocols", () => {
+    for (const key of ["\x03", "\x1b[99;5u", "\x1b[99;5:1u", "\x1b[99:67;5u", "\x1b[27;5;99~"]) {
+      expect(parseKeyTokens(key)).toEqual([{ type: "sigint" }]);
+    }
+    expect(parseKeyTokens("\x1b[99;5:3u")).toEqual([]);
+    const decoder = new KeyDecoder();
+    expect(decoder.push("\x1b[99;")).toEqual([]);
+    expect(decoder.push("5u")).toEqual([{ type: "sigint" }]);
+  });
+
   it("parses Shift+Enter, Alt+Enter, Ctrl+J as newline and Enter as submit", () => {
     expect(parseKeyTokens("\r")).toEqual([{ type: "submit" }]);
     expect(parseKeyTokens("\x1b[13u")).toEqual([{ type: "submit" }]);

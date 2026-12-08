@@ -130,6 +130,10 @@ export class TuiApp {
     this.abortHandler = handler;
   }
 
+  interrupt(): void {
+    this.handleKey({ type: "sigint" });
+  }
+
   slashStdout(): NodeJS.WriteStream {
     return this.sink;
   }
@@ -323,6 +327,8 @@ export class TuiApp {
 
   private handleModalKey(token: Parameters<InputEditor["handle"]>[0]): void {
     let decision: ApprovalDecision | null = null;
+
+    if (token.type === "sigint") this.abortHandler?.();
 
     if (token.type === "text") {
       const key = token.text.trim().toLowerCase();

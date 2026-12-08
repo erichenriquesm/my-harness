@@ -112,9 +112,7 @@ export async function runTui(options: RunTuiOptions): Promise<void> {
   app.start();
 
   let activeController: AbortController | null = null;
-  const onSigint = () => {
-    activeController?.abort();
-  };
+  const onSigint = () => app.interrupt();
   process.on("SIGINT", onSigint);
 
   try {

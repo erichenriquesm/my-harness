@@ -1,4 +1,4 @@
-import type { Content, FunctionDeclaration, Part, ThinkingConfig, ThinkingLevel } from "@google/genai";
+import { ThinkingLevel, type Content, type FunctionDeclaration, type Part, type ThinkingConfig } from "@google/genai";
 import {
   ContextLengthExceededError,
   HarnessError,
@@ -34,20 +34,31 @@ export function buildThinkingConfig(
   const family = getModelFamily(model);
 
   if (family === "gemini-2.5") {
+    const minimumBudget = /gemini-2\.5-pro(?:-|$)/i.test(model) ? 128 : 0;
     return {
-      thinkingBudget: GEMINI_25_BUDGETS[effort],
+      thinkingBudget: effort === "off" ? minimumBudget : GEMINI_25_BUDGETS[effort],
       includeThoughts: effort === "off" ? false : (includeThoughts ?? true),
     };
   }
 
-  if (effort === "off" || effort === "auto") {
+  if (effort === "auto") {
     return includeThoughts ? { includeThoughts: true } : undefined;
   }
 
+  if (effort === "off") {
+    const supportsMinimal = /gemini-(?:3(?:-flash|\.1-flash-lite|\.5-flash-lite|\.6-flash))(?:-|$)/i.test(model);
+    const supportsLow = /gemini-(?:3(?:-pro|\.1-pro|\.8-flash)|4-(?:carbon|argon|neon|hydrogen))(?:-|$)/i.test(model);
+    if (!supportsMinimal && !supportsLow) return undefined;
+    return {
+      thinkingLevel: supportsMinimal ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+      includeThoughts: false,
+    };
+  }
+
   const levelMap: Record<"low" | "medium" | "high", ThinkingLevel> = {
-    low: "LOW" as ThinkingLevel,
-    medium: "MEDIUM" as ThinkingLevel,
-    high: "HIGH" as ThinkingLevel,
+    low: ThinkingLevel.LOW,
+    medium: /gemini-3-pro(?:-|$)/i.test(model) ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
+    high: ThinkingLevel.HIGH,
   };
 
   return {

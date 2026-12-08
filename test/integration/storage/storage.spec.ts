@@ -30,6 +30,50 @@ afterEach(async () => {
 });
 
 describe("TI-03 / TI-04: loadConfig, JsonSessionStore, and JsonlAuditLogger", () => {
+  it("uses the saved OpenAI model when the environment supplies a Gemini model", async () => {
+    const home = await makeTempDir();
+    await saveUserConfig({ provider: "openai", model: "gpt-4o", apiKey: "openai-test-key" }, home);
+    const config = await loadConfig({
+      env: { HARNESS_MODEL: "gemini-3.5-flash-lite" },
+      harnessHomeDir: home,
+    });
+    expect(config).toMatchObject({ provider: "openai", model: "gpt-4o" });
+  });
+
+  it("rejects an explicit model from another provider before sending a request", async () => {
+    const home = await makeTempDir();
+    await expect(loadConfig({
+      env: { OPENAI_API_KEY: "openai-test-key" },
+      harnessHomeDir: home,
+      providerOverride: "gpt",
+      modelOverride: "gemini-3.5-flash-lite",
+    })).rejects.toThrow('Model "gemini-3.5-flash-lite" does not match provider "gpt"');
+  });
+
+  it("lets custom endpoints accept model IDs supported by their gateway", async () => {
+    const home = await makeTempDir();
+    const config = await loadConfig({
+      env: { OPENAI_API_KEY: "gateway-test-key", OPENAI_BASE_URL: "http://localhost:8080" },
+      harnessHomeDir: home,
+      providerOverride: "gpt",
+      modelOverride: "gemini-3.5-flash-lite",
+    });
+    expect(config.model).toBe("gemini-3.5-flash-lite");
+  });
+
+  it("never sends a saved key to a different provider and recognizes aliases of the saved provider", async () => {
+    const home = await makeTempDir();
+    await saveUserConfig({ provider: "gpt", model: "gpt-4o", apiKey: "openai-test-key" }, home);
+    const config = await loadConfig({ env: {}, harnessHomeDir: home, providerOverride: "openai" });
+    expect(config.apiKey).toBe("openai-test-key");
+    await expect(loadConfig({
+      env: {},
+      harnessHomeDir: home,
+      providerOverride: "gemini",
+      modelOverride: "gemini-3.5-flash-lite",
+    })).rejects.toMatchObject({ code: "MISSING_API_KEY" });
+  });
+
   it("loads GEMINI_API_KEY exclusively from env and resolves model from config", async () => {
     const home = await makeTempDir();
     await expect(loadConfig({ env: {}, harnessHomeDir: home })).rejects.toThrow(MissingConfigError);
