@@ -6,7 +6,7 @@ Coding Harness local para terminal em **Bun + TypeScript**, inspirado em ferrame
 
 ## Instalação Rápida (CLI Global)
 
-Para instalar o Harness como um comando global no seu terminal (`harness`), utilize um dos scripts de instalação:
+A instalação de `harness` como comando global é feita pelo script correspondente ao sistema operacional.
 
 - **Linux / macOS:**
   ```bash
@@ -18,7 +18,7 @@ Para instalar o Harness como um comando global no seu terminal (`harness`), util
   ./install.ps1
   ```
 
-Durante a instalação, o script pergunta seu **provedor**, **modelo padrão** e **API Key** e salva em `~/.harness/config.json` (com permissão `0600`), permitindo rodar `harness` em qualquer diretório sem precisar exportar variáveis de ambiente a cada terminal.
+Durante a instalação, o script solicita o **provedor**, o **modelo padrão** e a **chave de API** e salva as configurações em `~/.harness/config.json` (com permissão `0600`), permitindo rodar `harness` em qualquer diretório sem precisar exportar variáveis de ambiente a cada terminal.
 
 Para alterar essas configurações depois via CLI:
 ```bash
@@ -29,7 +29,7 @@ harness config
 harness config --provider gemini --model gemini-3.5-flash-lite --api-key "sua_chave"
 ```
 
-Após a instalação, você poderá rodar o harness de qualquer lugar do terminal apenas digitando:
+Após a instalação, o comando `harness` fica disponível em qualquer diretório.
 ```bash
 harness
 ```
@@ -39,14 +39,14 @@ harness
 
 ## Como Compilar o Binário Standalone (Distribuição sem expor código-fonte)
 
-Se você deseja distribuir o Harness como um binário único compilado (sem expor o código-fonte em TypeScript para o usuário final):
+O Harness pode ser distribuído como um binário único, sem incluir o código-fonte em TypeScript.
 
-1. Certifique-se de ter o **Bun** instalado.
-2. Compile o binário standalone:
+1. A compilação requer o **Bun** instalado.
+2. Comando para compilar o binário standalone.
    ```bash
    bun build ./src/main.ts --compile --outfile dist/harness
    ```
-3. O binário executável autocontido será gerado em `dist/harness`. Você pode movê-lo para o diretório de binários globais do seu sistema (ex: `/usr/local/bin/harness`):
+3. A compilação gera o executável autocontido em `dist/harness`. Para disponibilizá-lo globalmente, é possível copiá-lo para um diretório como `/usr/local/bin`.
    ```bash
    sudo cp dist/harness /usr/local/bin/harness
    ```
@@ -56,11 +56,11 @@ Se você deseja distribuir o Harness como um binário único compilado (sem expo
 ## Pré-requisitos e Configuração de Providers
 
 1. **Bun** (`>= 1.3`) e **Git** instalados.
-2. Instale as dependências:
+2. Instalação das dependências.
    ```bash
    bun install
    ```
-3. Configure o provider e a chave de API no `.env` (baseado em [.env.example](file:///Users/ericmotta/projetos/my-harness/.env.example)) ou diretamente como variáveis de ambiente:
+3. O provider e a chave de API podem ser definidos no `.env`, seguindo o modelo do [.env.example](./.env.example), ou diretamente em variáveis de ambiente.
 
 | Provider (`HARNESS_PROVIDER` / `--provider`) | Variável da API Key | Exemplo de `HARNESS_MODEL` |
 |---|---|---|
@@ -87,7 +87,7 @@ HARNESS_PROVIDER=openai OPENAI_API_KEY="sk-..." HARNESS_MODEL="gpt-4.1" bun run 
 
 > **Prioridade e Segurança:** variáveis de ambiente (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) têm prioridade sobre `~/.harness/config.json`. As chaves nunca são gravadas em arquivos de sessão nem em logs de auditoria (onde são automaticamente redigidas).
 
-Você também pode definir preferências globais diretamente em `~/.harness/config.json` (ou via `harness config`):
+As preferências globais podem ser definidas em `~/.harness/config.json` ou pelo comando `harness config`.
 ```json
 {
   "provider": "gemini",
@@ -170,7 +170,7 @@ Ao rodar `harness` em um terminal interativo (TTY), a interface padrão é uma *
 | `Ctrl+C` | Limpa a entrada ou interrompe o turno em execução |
 | `Ctrl+D` | Sai quando a entrada está vazia |
 
-> `Shift+Enter` depende do terminal reportar a tecla de forma distinguível (protocolos CSI-u / `modifyOtherKeys`, suportados por Kitty, Ghostty, WezTerm, iTerm2 configurado etc.). Em terminais que enviam `Shift+Enter` igual a `Enter` (ex.: Terminal.app), use `Alt/Option+Enter` ou `\` + `Enter`.
+> `Shift+Enter` depende do terminal reportar a tecla de forma distinguível (protocolos CSI-u / `modifyOtherKeys`, suportados por Kitty, Ghostty, WezTerm, iTerm2 configurado etc.). Em terminais que enviam `Shift+Enter` igual a `Enter` (ex.: Terminal.app), as alternativas são `Alt/Option+Enter` e `\` + `Enter`.
 
 Ao encerrar, a TUI restaura o terminal e imprime o transcript no scrollback normal. Se o terminal não for um TTY, ou com `--no-tui` / `HARNESS_TUI=0`, o REPL clássico é usado automaticamente. O modo one-shot (com prompt na linha de comando) continua usando a saída linear.
 
@@ -196,7 +196,7 @@ Ao encerrar, a TUI restaura o terminal e imprime o transcript no scrollback norm
 | `/help` | Lista todos os comandos disponíveis |
 | `/exit` | Encerra o REPL |
 
-> Durante uma geração ou comando longo, pressione `Ctrl+C` para interromper o turno atual sem corromper a sessão salva. Na TUI, `Ctrl+C` também limpa a linha de entrada quando há texto digitado.
+> Durante uma geração ou comando longo, `Ctrl+C` interrompe o turno atual sem corromper a sessão salva. Na TUI, `Ctrl+C` também limpa a linha de entrada quando há texto digitado.
 
 ---
 
@@ -208,7 +208,7 @@ Ao encerrar, a TUI restaura o terminal e imprime o transcript no scrollback norm
 - **Terminal e validações:** `runCommand` (executa testes, lint, build e scripts no diretório do repositório com timeout e truncamento > 16 KB).
 - **Git:** `gitTool` (`status`, `diff`, `log`, `branch`, `add`, `commit` e operações remotas/destrutivas protegidas).
 - **Planejamento:** `updatePlan` para quebrar tarefas complexas em etapas (`pending`, `in_progress`, `completed`, `failed`).
-- **Subagentes e Orquestração:** `defineAgent` (cria especialistas sob demanda com `allowedTools` e modelo/reasoning próprios), `invokeAgent` e `orchestrateAgents` (execução sequencial ou paralela limitada a 3 simultâneos). Use `/agents`, `/agent` e `/back` para transitar entre o coordenador e qualquer subagente no REPL.
+- **Subagentes e Orquestração:** `defineAgent` (cria especialistas sob demanda com `allowedTools` e modelo/reasoning próprios), `invokeAgent` e `orchestrateAgents` (execução sequencial ou paralela limitada a 3 simultâneos). No REPL, os comandos `/agents`, `/agent` e `/back` permitem alternar entre o coordenador e os subagentes.
 
 ### Segurança, Permissões e Auditoria
 - **Modos de permissão (`--permission-mode` / `/mode`):**
