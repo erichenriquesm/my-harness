@@ -1,5 +1,7 @@
 import type { AuditLogger, Clock } from "../runtime/contracts.ts";
-import { DefineAgentTool, InvokeAgentTool, OrchestrateAgentsTool } from "../tools/agentTools.ts";
+import { DefineAgentTool } from "../tools/agentTools/defineAgentTool.ts";
+import { InvokeAgentTool } from "../tools/agentTools/invokeAgentTool.ts";
+import { OrchestrateAgentsTool } from "../tools/agentTools/orchestrateAgentsTool.ts";
 import { ApplyPatchTool } from "../tools/applyPatch.ts";
 import { EditFileTool } from "../tools/editFile.ts";
 import { FindFilesTool } from "../tools/findFiles.ts";

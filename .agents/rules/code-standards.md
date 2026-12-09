@@ -16,6 +16,7 @@ Separe **núcleo/runtime** de **integrações externas** (LLM, filesystem, shell
 - **Adaptadores (`llm/`, `tools/`, `storage/`, `cli/`):** implementam as interfaces de fronteira e conversam com o mundo externo.
 - **Interfaces apenas onde há fronteira real:** crie interfaces só para o que precisa ser trocado ou testado isoladamente (ex.: `LlmProvider`, `SessionStore`, `ApprovalPrompter`, `ToolExecutor`, `Clock`). Não crie interface para classe com uma única implementação interna.
 - **Funções puras e tipos simples antes de classes:** prefira funções puras e objetos `readonly` em vez de hierarquias de classes ou padrões DDD pesados, a menos que haja estado mutável complexo que realmente justifique uma classe.
+- **Classes e chamadores:** mantenha cada classe e seus métodos no módulo coeso que implementa sua responsabilidade. Módulos chamadores devem importar, instanciar e coordenar essas classes, sem conter suas implementações. Separe classes com responsabilidades distintas em módulos próprios; use um barrel pequeno quando precisar preservar imports existentes. Mantenha métodos junto da classe que possui o estado e as invariantes.
 - **Pasta nasce com o primeiro arquivo:** não crie pastas vazias ou `.gitkeep` dentro de `src/`.
 
 ## 3. Clean Code e Estilo
