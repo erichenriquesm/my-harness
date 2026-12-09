@@ -1,3 +1,4 @@
+import { ESC } from "../../../src/cli/terminalSequences.ts";
 import { describe, it, expect } from "bun:test";
 import { highlightCodeBlock } from "../../../src/cli/syntaxHighlighter.ts";
 
@@ -16,6 +17,6 @@ describe("syntaxHighlighter", () => {
     const highlighted = highlightCodeBlock(code, "js", false);
     expect(highlighted).toContain("```js");
     expect(highlighted).toContain("const x = 123;");
-    expect(highlighted).not.toContain("\x1b[");
+    expect(highlighted).not.toContain(`${ESC}[`);
   });
 });

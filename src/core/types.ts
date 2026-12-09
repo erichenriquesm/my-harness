@@ -1,6 +1,7 @@
 export * from "./types/agents.ts";
 export * from "./types/audit.ts";
 export * from "./types/config.ts";
+export * from "./types/errors.ts";
 export * from "./types/instructions.ts";
 export * from "./types/llm.ts";
 export * from "./types/messages.ts";

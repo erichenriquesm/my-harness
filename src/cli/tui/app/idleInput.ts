@@ -1,11 +1,7 @@
-import type { KeyToken } from "../../replInput.ts";
+import type { HandleIdleInput } from "./types/index.ts";
 
-export function handleIdleInput(
-  token: KeyToken,
-  pageDistance: number,
-  scroll: (delta: number) => void,
-  interrupt: () => void,
-): void {
+export function handleIdleInput(input: HandleIdleInput): void {
+  const { token, pageDistance, scroll, interrupt } = input;
   if (token.type === "pageUp") scroll(pageDistance);
   if (token.type === "pageDown") scroll(-pageDistance);
   if (token.type === "scrollUp") scroll(3);

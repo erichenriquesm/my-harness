@@ -4,7 +4,7 @@ import { runTui } from "./tui/runner.ts";
 import { runConfigCommand } from "./configCommand.ts";
 import { parseCliArgs, writeCliHelp } from "./arguments.ts";
 import { createCliRuntime } from "./createCliRuntime.ts";
-import type { RunCliOverrides } from "./runtimeTypes.ts";
+import type { RunCliOverrides } from "./types/index.ts";
 
 export async function runCli(argv: readonly string[], overrides: RunCliOverrides = {}): Promise<number> {
   const args = parseCliArgs(argv);

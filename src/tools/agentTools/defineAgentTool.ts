@@ -1,13 +1,8 @@
 import type { AgentDefinition, ReasoningEffort, ToolDefinition, ToolExecutionContext, ToolResult } from "../../core/types.ts";
 import type { AuditLogger, Clock, ToolExecutor, ToolRegistry } from "../../runtime/contracts.ts";
+import type { DefineAgentToolDeps } from "./types/index.ts";
 
 const VALID_REASONING = new Set<ReasoningEffort>(["off", "low", "medium", "high", "auto"]);
-
-export interface DefineAgentToolDeps {
-  readonly baseRegistry: ToolRegistry;
-  readonly auditLogger: AuditLogger;
-  readonly clock: Clock;
-}
 
 export class DefineAgentTool implements ToolExecutor {
   private readonly deps: DefineAgentToolDeps;

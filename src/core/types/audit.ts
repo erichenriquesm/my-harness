@@ -1,12 +1,15 @@
-export type AuditEventType =
-  | "tool_call"
-  | "approval"
-  | "llm_turn"
-  | "compaction"
-  | "error"
-  | "subagent_define"
-  | "subagent_start"
-  | "subagent_end";
+export const AUDIT_EVENT_TYPE = {
+  TOOL_CALL: "tool_call",
+  APPROVAL: "approval",
+  LLM_TURN: "llm_turn",
+  COMPACTION: "compaction",
+  ERROR: "error",
+  SUBAGENT_DEFINE: "subagent_define",
+  SUBAGENT_START: "subagent_start",
+  SUBAGENT_END: "subagent_end",
+} as const;
+
+export type AuditEventType = typeof AUDIT_EVENT_TYPE[keyof typeof AUDIT_EVENT_TYPE];
 
 export type AuditDecision = "auto_allowed" | "approved" | "denied";
 

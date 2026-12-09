@@ -1,25 +1,22 @@
-export async function selectFromList(
-  title: string,
-  options: readonly string[],
-  current: string,
-  stdout: NodeJS.WriteStream,
-  ask: (question: string) => Promise<string>,
-  allowCustom: boolean,
-): Promise<string | null> {
-  const useColor = !process.env.NO_COLOR;
-  const paint = (code: string, text: string) => (useColor ? `\x1b[${code}m${text}\x1b[0m` : text);
+import { SGR_BOLD_CYAN, SGR_DIM, SGR_GREEN, SGR_YELLOW, styleText } from "../terminalSequences.ts";
+import type { SelectFromListInput } from "./types/index.ts";
 
-  stdout.write(`\n${paint("1;36", title)} ${paint("90", `(current: ${current}):`)}\n`);
+export async function selectFromList(input: SelectFromListInput): Promise<string | null> {
+  const { title, options, current, stdout, ask, allowCustom } = input;
+  const useColor = !process.env.NO_COLOR;
+  const paint = (code: string, text: string) => (useColor ? styleText(code, text) : text);
+
+  stdout.write(`\n${paint(SGR_BOLD_CYAN, title)} ${paint(SGR_DIM, `(current: ${current}):`)}\n`);
   options.forEach((opt, idx) => {
-    const marker = opt === current ? paint("32", " (current)") : "";
-    stdout.write(`  ${paint("33", `${idx + 1}.`)} ${opt}${marker}\n`);
+    const marker = opt === current ? paint(SGR_GREEN, " (current)") : "";
+    stdout.write(`  ${paint(SGR_YELLOW, `${idx + 1}.`)} ${opt}${marker}\n`);
   });
   if (allowCustom) {
-    stdout.write(`  ${paint("33", `${options.length + 1}.`)} ${paint("90", "Custom ID...")}\n`);
+    stdout.write(`  ${paint(SGR_YELLOW, `${options.length + 1}.`)} ${paint(SGR_DIM, "Custom ID...")}\n`);
   }
 
   const maxChoice = allowCustom ? options.length + 1 : options.length;
-  const answer = (await ask(paint("1;36", `Choose [1-${maxChoice}] (Enter to cancel): `))).trim();
+  const answer = (await ask(paint(SGR_BOLD_CYAN, `Choose [1-${maxChoice}] (Enter to cancel): `))).trim();
   if (answer.length === 0) {
     stdout.write("Cancelled.\n");
     return null;

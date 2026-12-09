@@ -1,34 +1,32 @@
 import { evaluatePermission } from "../../core/permissionPolicy.ts";
-import type { Session, ToolCall } from "../../core/types.ts";
-import type { RunAgentTurnDeps, ToolApprovalResult, ToolCallRuntimeMeta } from "./types.ts";
+import { HARNESS_ERROR_CODE } from "../../core/errors.ts";
+import { AUDIT_EVENT_TYPE, PERMISSION_OUTCOME } from "../../core/types.ts";
+import type {
+  ApproveToolCallInput,
+  DenyToolCallInput,
+  LogApprovalInput,
+  RequestApprovalInput,
+  ToolApprovalResult,
+} from "./types/index.ts";
 
-export async function approveToolCall(
-  call: ToolCall,
-  session: Session,
-  deps: RunAgentTurnDeps,
-  meta: ToolCallRuntimeMeta,
-): Promise<ToolApprovalResult> {
-  const permission = evaluatePermission(
-    call.name,
-    call.args,
-    session.repoRoot,
-    session.permissionMode ?? "ask",
-  );
-  if (permission.outcome !== "require_confirmation") return { allowed: true, decision: "auto_allowed" };
+export async function approveToolCall(input: ApproveToolCallInput): Promise<ToolApprovalResult> {
+  const { call, session, deps, meta } = input;
+  const permission = evaluatePermission({
+    toolName: call.name,
+    args: call.args,
+    repoRoot: session.repoRoot,
+    mode: session.permissionMode ?? "ask",
+  });
+  if (permission.outcome !== PERMISSION_OUTCOME.REQUIRE_CONFIRMATION) return { allowed: true, decision: "auto_allowed" };
   if (!permission.isDestructive && meta.sessionApprovedTools.has(call.name)) {
     return { allowed: true, decision: "auto_allowed" };
   }
 
-  return requestApproval(call, session, deps, meta, permission);
+  return requestApproval({ ...input, permission });
 }
 
-async function requestApproval(
-  call: ToolCall,
-  session: Session,
-  deps: RunAgentTurnDeps,
-  meta: ToolCallRuntimeMeta,
-  permission: ReturnType<typeof evaluatePermission>,
-): Promise<ToolApprovalResult> {
+async function requestApproval(input: RequestApprovalInput): Promise<ToolApprovalResult> {
+  const { call, session, deps, meta, permission } = input;
   const reason = permission.reason ?? "Sensitive operation requires approval";
   const preview = permission.commandPreview ?? call.name;
   const response = await deps.approvalPrompter.requestApproval({
@@ -37,44 +35,31 @@ async function requestApproval(
     commandPreview: preview,
     agentLabel: meta.agentLabel,
   });
-  if (response === "deny") return denyToolCall(call, session, deps, meta, preview, reason);
+  if (response === "deny") return denyToolCall({ ...input, preview, reason });
 
   if (response === "approve_session" && !permission.isDestructive) {
     meta.sessionApprovedTools.add(call.name);
   }
-  await logApproval(call, session, deps, meta, preview, "approved", true);
+  await logApproval({ ...input, preview, decision: "approved", ok: true });
   return { allowed: true, decision: "approved" };
 }
 
-async function denyToolCall(
-  call: ToolCall,
-  session: Session,
-  deps: RunAgentTurnDeps,
-  meta: ToolCallRuntimeMeta,
-  preview: string,
-  reason: string,
-): Promise<ToolApprovalResult> {
-  await logApproval(call, session, deps, meta, preview, "denied", false);
+async function denyToolCall(input: DenyToolCallInput): Promise<ToolApprovalResult> {
+  const { call, preview, reason } = input;
+  await logApproval({ ...input, decision: "denied", ok: false });
   return {
     allowed: false,
     decision: "denied",
-    denialMessage: `PERMISSION_DENIED: User denied "${preview}" (${reason}).`,
+    denialMessage: `${HARNESS_ERROR_CODE.PERMISSION_DENIED}: User denied "${preview}" (${reason}).`,
   };
 }
 
-async function logApproval(
-  call: ToolCall,
-  session: Session,
-  deps: RunAgentTurnDeps,
-  meta: ToolCallRuntimeMeta,
-  preview: string,
-  decision: "approved" | "denied",
-  ok: boolean,
-): Promise<void> {
+async function logApproval(input: LogApprovalInput): Promise<void> {
+  const { call, session, deps, meta, preview, decision, ok } = input;
   await deps.auditLogger.log({
     timestamp: deps.clock.now().toISOString(),
     sessionId: session.id,
-    eventType: "approval",
+    eventType: AUDIT_EVENT_TYPE.APPROVAL,
     toolName: call.name,
     summary: preview,
     decision,

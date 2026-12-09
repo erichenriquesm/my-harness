@@ -1,7 +1,7 @@
 import type { TaskPlan, ToolResult } from "../../core/types.ts";
-import type { UiRenderer } from "../../runtime/contracts.ts";
+import type { RetryNotice, SubagentEnded, SubagentProgress, SubagentStarted, UiRenderer } from "../../runtime/contracts.ts";
 import type { TuiApp } from "./app.ts";
-import { STYLE } from "./model.ts";
+import { STYLE, type StatusState } from "./model.ts";
 
 export class TuiRenderer implements UiRenderer {
   constructor(private readonly app: TuiApp) {}
@@ -11,7 +11,8 @@ export class TuiRenderer implements UiRenderer {
     this.app.setBusy("Thinking...");
   }
 
-  onRetry(attempt: number, maxAttempts: number, delayMs: number, reason: string): void {
+  onRetry(notice: RetryNotice): void {
+    const { attempt, maxAttempts, delayMs, reason } = notice;
     const wait = delayMs >= 1000 ? `${(delayMs / 1000).toFixed(1)}s` : `${delayMs}ms`;
     const compact = reason.replace(/\s+/g, " ").trim();
     const short = compact.length > 120 ? `${compact.slice(0, 117)}...` : compact;
@@ -52,18 +53,21 @@ export class TuiRenderer implements UiRenderer {
     this.app.renderNow();
   }
 
-  onSubagentStart(subagentId: string, agentName: string, role: string): void {
-    this.app.transcript.addSubagentStart(subagentId, agentName, role);
+  onSubagentStart(started: SubagentStarted): void {
+    const { subagentId, agentName, role } = started;
+    this.app.transcript.addSubagentStart(started);
     this.app.renderNow();
   }
 
-  onSubagentProgress(subagentId: string, agentName: string, message: string): void {
-    this.app.transcript.addSubagentProgress(subagentId, agentName, message);
+  onSubagentProgress(progress: SubagentProgress): void {
+    const { subagentId, agentName, message } = progress;
+    this.app.transcript.addSubagentProgress(progress);
     this.app.requestRender();
   }
 
-  onSubagentEnd(subagentId: string, agentName: string, status: string, durationMs: number): void {
-    this.app.transcript.addSubagentEnd(subagentId, agentName, status, durationMs);
+  onSubagentEnd(ended: SubagentEnded): void {
+    const { subagentId, agentName, status, durationMs } = ended;
+    this.app.transcript.addSubagentEnd(ended);
     this.app.renderNow();
   }
 
@@ -77,20 +81,7 @@ export class TuiRenderer implements UiRenderer {
     // The busy spinner is owned by TuiApp#setBusy.
   }
 
-  renderStatusBar(
-    model: string,
-    reasoning: string,
-    permissionMode: string,
-    tokenUsage: { lastPromptTokens: number; totalTokens: number },
-    contextWindowTokens: number,
-  ): void {
-    this.app.setStatus({
-      model,
-      reasoning,
-      permissionMode,
-      lastPromptTokens: tokenUsage.lastPromptTokens,
-      totalTokens: tokenUsage.totalTokens,
-      contextWindowTokens,
-    });
+  renderStatusBar(status: StatusState): void {
+    this.app.setStatus(status);
   }
 }

@@ -1,3 +1,4 @@
+import { BRACKETED_PASTE_START, BRACKETED_PASTE_END, KEY_PAGE_UP, KEY_SHIFT_ENTER_CSI_U, CONTROL_INTERRUPT } from "../../../../src/cli/terminalSequences.ts";
 import { describe, expect, it } from "bun:test";
 import { PassThrough, Writable } from "node:stream";
 import { TuiApp } from "../../../../src/cli/tui/app.ts";
@@ -45,9 +46,9 @@ describe("TUI app input", () => {
     app.start();
 
     const result = app.readLine("❯ ");
-    stdin.write("\x1b[200~first\r\nsec");
+    stdin.write(`${BRACKETED_PASTE_START}first\r\nsec`);
     await tick();
-    stdin.write("ond\x1b[201~");
+    stdin.write(`ond${BRACKETED_PASTE_END}`);
     await tick();
 
     expect(app.isReadingInput).toBe(true);
@@ -66,7 +67,7 @@ describe("TUI app input", () => {
       (_, index) => `line${index + 1} ${"x".repeat(60)}`,
     ).join("\n");
     const result = app.readLine("❯ ");
-    stdin.write(`\x1b[200~${expected.replace(/\n/g, "\r\n")}\x1b[201~`);
+    stdin.write(`${BRACKETED_PASTE_START}${expected.replace(/\n/g, "\r\n")}${BRACKETED_PASTE_END}`);
     await tick();
 
     // The paste must not auto-submit; the whole body stays editable.
@@ -87,12 +88,12 @@ describe("TUI app input", () => {
       (_, index) => `line${index + 1} ${"x".repeat(40)}`,
     ).join("\n");
     const result = app.readLine("❯ ");
-    stdin.write(`\x1b[200~${expected.replace(/\n/g, "\r\n")}\x1b[201~`);
+    stdin.write(`${BRACKETED_PASTE_START}${expected.replace(/\n/g, "\r\n")}${BRACKETED_PASTE_END}`);
     await tick();
     expect(app.isReadingInput).toBe(true);
 
     const before = output().length;
-    stdin.write("\x1b[5~");
+    stdin.write(KEY_PAGE_UP);
     await tick();
 
     const fresh = output().slice(before);
@@ -100,9 +101,9 @@ describe("TUI app input", () => {
     expect(fresh).toContain("line26 ");
     expect(fresh).not.toContain("line40 ");
 
-    stdin.write("\x03");
+    stdin.write(CONTROL_INTERRUPT);
     await tick();
-    stdin.write("\x03");
+    stdin.write(CONTROL_INTERRUPT);
     expect(await result).toBeNull();
     app.stop({ printTranscript: false });
   });
@@ -113,7 +114,7 @@ describe("TUI app input", () => {
     app.start();
 
     const result = app.readLine("❯ ");
-    stdin.write("line1\x1b[13;2uline2");
+    stdin.write(`line1${KEY_SHIFT_ENTER_CSI_U}line2`);
     await tick();
     expect(app.isReadingInput).toBe(true);
 
@@ -135,9 +136,9 @@ describe("TUI app input", () => {
     expect(rendered).toContain("/help");
     expect(rendered).toContain("/model");
 
-    stdin.write("\x03");
+    stdin.write(CONTROL_INTERRUPT);
     await tick();
-    stdin.write("\x03");
+    stdin.write(CONTROL_INTERRUPT);
     expect(await result).toBeNull();
     app.stop({ printTranscript: false });
   });

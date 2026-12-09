@@ -36,7 +36,7 @@ function makeParentSession(): Session {
 
 describe("subagentOrchestrator failure and resume cases", () => {
   it("handles resumeSubagentId, missing agent definition, subagent tool progress, and subagent failure", async () => {
-    let parent = makeParentSession();
+    const parent = { current: makeParentSession() };
     const uiRenderer = new FakeUiRenderer();
     const failTool = new FakeToolExecutor("readFile", async () => ({
       toolCallId: "",
@@ -96,60 +96,36 @@ describe("subagentOrchestrator failure and resume cases", () => {
       contextWindowTokens: 10000,
     };
 
-    const first = await orchestrateSubagents(
-      [{ agentName: "explorer", prompt: "First" }],
-      0,
-      deps,
-      () => parent,
-      (u) => {
-        parent = u(parent);
-      },
-    );
+    const run = (input: { readonly tasks: Parameters<typeof orchestrateSubagents>[0]["tasks"]; readonly parentDepth: number }) =>
+      orchestrateSubagents({
+        ...input,
+        deps,
+        getParentSession: () => parent.current,
+        updateParentSession: (update) => {
+          parent.current = update(parent.current);
+        },
+      });
+
+    const first = await run({ tasks: [{ agentName: "explorer", prompt: "First" }], parentDepth: 0 });
     const subId = first[0]!.subagentId;
 
-    const resumed = await orchestrateSubagents(
-      [{ resumeSubagentId: subId, prompt: "Follow up" }],
-      0,
-      deps,
-      () => parent,
-      (u) => {
-        parent = u(parent);
-      },
-    );
+    const resumed = await run({ tasks: [{ resumeSubagentId: subId, prompt: "Follow up" }], parentDepth: 0 });
     expect(resumed[0]?.summary).toBe("Resumed run done.");
 
-    const missingResume = await orchestrateSubagents(
-      [{ resumeSubagentId: "sub_missing", prompt: "Follow up" }],
-      0,
-      deps,
-      () => parent,
-      (u) => {
-        parent = u(parent);
-      },
-    );
+    const missingResume = await run({
+      tasks: [{ resumeSubagentId: "sub_missing", prompt: "Follow up" }],
+      parentDepth: 0,
+    });
     expect(missingResume[0]?.status).toBe("failed");
     expect(missingResume[0]?.error).toContain("SUBAGENT_NOT_FOUND");
 
-    const missingDef = await orchestrateSubagents(
-      [{ agentName: "nonexistent", prompt: "Do work" }],
-      0,
-      deps,
-      () => parent,
-      (u) => {
-        parent = u(parent);
-      },
-    );
+    const missingDef = await run({ tasks: [{ agentName: "nonexistent", prompt: "Do work" }], parentDepth: 0 });
     expect(missingDef[0]?.status).toBe("failed");
 
-    const crashed = await orchestrateSubagents(
-      [{ role: "crasher", systemPrompt: "Crash", prompt: "Go" }],
-      0,
-      deps,
-      () => parent,
-      (u) => {
-        parent = u(parent);
-      },
-    );
+    const crashed = await run({
+      tasks: [{ role: "crasher", systemPrompt: "Crash", prompt: "Go" }],
+      parentDepth: 0,
+    });
     expect(crashed[0]?.status).toBe("failed");
     expect(crashed[0]?.error).toContain("provider crashed");
   });

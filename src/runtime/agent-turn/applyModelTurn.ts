@@ -1,7 +1,5 @@
 import type { Message } from "../../core/types.ts";
-import type { AgentTurnState, RunAgentTurnDeps, TurnCompleteEvent } from "./types.ts";
-
-export type ModelTurnOutcome = "retry" | "finish" | "execute_tools";
+import type { AgentTurnState, ModelTurnOutcome, RunAgentTurnDeps, TurnCompleteEvent } from "./types/index.ts";
 
 export function applyModelTurn(
   state: AgentTurnState,

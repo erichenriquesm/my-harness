@@ -1,5 +1,5 @@
 import type { PermissionMode, ReasoningEffort } from "../core/types.ts";
-import type { RawUserConfig } from "./configTypes.ts";
+import type { RawUserConfig } from "./types/config.ts";
 
 const VALID_REASONING = new Set<ReasoningEffort>(["off", "low", "medium", "high", "auto"]);
 const VALID_PERMISSION_MODES = new Set<PermissionMode>(["ask", "auto-edit", "autonomous"]);

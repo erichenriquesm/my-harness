@@ -12,7 +12,8 @@ import { detectGitBranch } from "../storage/gitBranchResolver.ts";
 import { createToolRegistry } from "./createToolRegistry.ts";
 import { createCliUi } from "./createCliUi.ts";
 import type { ParsedArgs } from "./arguments.ts";
-import type { CliRuntime, RunCliOverrides } from "./runtimeTypes.ts";
+import type { RunSubagentsInput } from "../runtime/runAgentTurn.ts";
+import type { CliRuntime, RunCliOverrides } from "./types/index.ts";
 
 export async function createCliRuntime(args: ParsedArgs, overrides: RunCliOverrides): Promise<CliRuntime> {
   const env = overrides.env ?? process.env;
@@ -24,7 +25,11 @@ export async function createCliRuntime(args: ParsedArgs, overrides: RunCliOverri
     detectGitBranch(repoRoot), loadProjectInstructions(repoRoot),
   ]);
   const sessionStore = new JsonSessionStore(config.harnessHomeDir);
-  const auditLogger = new JsonlAuditLogger(config.harnessHomeDir, repoRoot, [config.apiKey]);
+  const auditLogger = new JsonlAuditLogger({
+    harnessHomeDir: config.harnessHomeDir,
+    repoRoot,
+    secretsToRedact: [config.apiKey],
+  });
   const session = await openOrCreateSession({
     repoRoot,
     model: config.model,
@@ -33,7 +38,11 @@ export async function createCliRuntime(args: ParsedArgs, overrides: RunCliOverri
     continueLatest: args.continueLatest,
     resumeSessionId: args.resumeSessionId,
   }, { sessionStore, clock, idGenerator });
-  const toolRegistry = createToolRegistry(config.commandTimeoutMs, auditLogger, clock);
+  const toolRegistry = createToolRegistry({
+    commandTimeoutMs: config.commandTimeoutMs,
+    auditLogger,
+    clock,
+  });
   const llmProvider = overrides.llmProvider ?? createConfiguredProvider(config, env, idGenerator);
   const ui = createCliUi({ ...args, session, config, gitBranch, env });
   const deps = { llmProvider, toolRegistry, ...ui, sessionStore, auditLogger, clock, idGenerator };
@@ -76,10 +85,10 @@ function createSubagentRunner(
   input: Pick<CliRuntime, "config" | "deps" | "gitBranch" | "projectInstructions">,
 ): CliRuntime["runSubagents"] {
   const { config, deps, gitBranch, projectInstructions } = input;
-  return (tasks, getParentSession, updateParentSession, signal) => orchestrateSubagents(
-    tasks,
-    0,
-    {
+  return (input: RunSubagentsInput) => orchestrateSubagents({
+    tasks: input.tasks,
+    parentDepth: 0,
+    deps: {
       llmProvider: deps.llmProvider,
       baseToolRegistry: deps.toolRegistry,
       approvalPrompter: deps.approvalPrompter,
@@ -92,8 +101,8 @@ function createSubagentRunner(
       gitBranch,
       projectInstructions,
     },
-    getParentSession,
-    updateParentSession,
-    signal,
-  );
+    getParentSession: input.getSession,
+    updateParentSession: input.updateSession,
+    signal: input.signal,
+  });
 }

@@ -1,21 +1,9 @@
 import { HarnessError } from "../core/errors.ts";
-import type { PermissionMode, ReasoningEffort, Session, SessionSummary } from "../core/types.ts";
-import type { Clock, IdGenerator, SessionStore } from "./contracts.ts";
+import type { Session, SessionSummary } from "../core/types.ts";
+import type { SessionStore } from "./contracts.ts";
+import type { OpenSessionInput, SessionManagerDeps } from "./sessionManager/types/index.ts";
 
-export interface OpenSessionInput {
-  readonly repoRoot: string;
-  readonly model: string;
-  readonly reasoningEffort: ReasoningEffort;
-  readonly permissionMode?: PermissionMode;
-  readonly continueLatest?: boolean;
-  readonly resumeSessionId?: string;
-}
-
-export interface SessionManagerDeps {
-  readonly sessionStore: SessionStore;
-  readonly clock: Clock;
-  readonly idGenerator: IdGenerator;
-}
+export type { OpenSessionInput, SessionManagerDeps } from "./sessionManager/types/index.ts";
 
 export async function openOrCreateSession(
   input: OpenSessionInput,

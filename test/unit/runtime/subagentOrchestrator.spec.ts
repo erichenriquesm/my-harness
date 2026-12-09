@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { MaxDepthReachedError } from "../../../src/core/errors.ts";
 import type { Session } from "../../../src/core/types.ts";
 import { orchestrateSubagents } from "../../../src/runtime/subagentOrchestrator.ts";
+import type { RunSubagentsTestInput } from "../../types/subagentOrchestrator.ts";
 import {
   FakeApprovalPrompter,
   FakeAuditLogger,
@@ -13,6 +14,19 @@ import {
   FakeToolRegistry,
   FakeUiRenderer,
 } from "../../fakes/index.ts";
+
+function runSubagents(input: RunSubagentsTestInput) {
+  return orchestrateSubagents({
+    tasks: input.tasks,
+    parentDepth: input.parentDepth,
+    deps: input.deps,
+    getParentSession: () => input.parentSession.current,
+    updateParentSession: (update) => {
+      input.parentSession.current = update(input.parentSession.current);
+    },
+    signal: input.signal,
+  });
+}
 
 function makeParentSession(): Session {
   return {
@@ -37,7 +51,7 @@ function makeParentSession(): Session {
 
 describe("TU-15 / TU-16: subagentOrchestrator", () => {
   it("TU-15: runs subagent with isolated context, blocks maxDepth, and propagates AbortSignal", async () => {
-    let parent = makeParentSession();
+    const parent = { current: makeParentSession() };
     const llm = new FakeLlmProvider([
       async (input) => {
         // Subagent must NOT inherit parent's "Parent context" message
@@ -80,52 +94,43 @@ describe("TU-15 / TU-16: subagentOrchestrator", () => {
       contextWindowTokens: 10000,
     };
 
-    const results = await orchestrateSubagents(
-      [{ agentName: "explorer", prompt: "List files" }],
-      0,
+    const results = await runSubagents({
+      tasks: [{ agentName: "explorer", prompt: "List files" }],
+      parentDepth: 0,
       deps,
-      () => parent,
-      (u) => {
-        parent = u(parent);
-      },
-    );
+      parentSession: parent,
+    });
 
     expect(results[0]?.status).toBe("completed");
     expect(results[0]?.summary).toBe("Found 3 files.");
-    expect(parent.messages.length).toBe(1);
-    expect(parent.subagents?.length).toBe(1);
+    expect(parent.current.messages.length).toBe(1);
+    expect(parent.current.subagents?.length).toBe(1);
 
     // Depth >= maxDepth throws MaxDepthReachedError
     await expect(
-      orchestrateSubagents(
-        [{ agentName: "explorer", prompt: "Nested" }],
-        1,
+      runSubagents({
+        tasks: [{ agentName: "explorer", prompt: "Nested" }],
+        parentDepth: 1,
         deps,
-        () => parent,
-        (u) => {
-          parent = u(parent);
-        },
-      ),
+        parentSession: parent,
+      }),
     ).rejects.toThrow(MaxDepthReachedError);
 
     // AbortSignal propagates to subagent
     const controller = new AbortController();
     controller.abort();
-    const aborted = await orchestrateSubagents(
-      [{ agentName: "explorer", prompt: "Should abort" }],
-      0,
+    const aborted = await runSubagents({
+      tasks: [{ agentName: "explorer", prompt: "Should abort" }],
+      parentDepth: 0,
       deps,
-      () => parent,
-      (u) => {
-        parent = u(parent);
-      },
-      controller.signal,
-    );
+      parentSession: parent,
+      signal: controller.signal,
+    });
     expect(aborted[0]?.status).toBe("aborted");
   });
 
   it("TU-16: executes parallel batch respecting maxConcurrency = 3 and preserving order", async () => {
-    let parent = makeParentSession();
+    const parent = { current: makeParentSession() };
     let active = 0;
     let peak = 0;
 
@@ -148,16 +153,16 @@ describe("TU-15 / TU-16: subagentOrchestrator", () => {
       }),
     );
 
-    const results = await orchestrateSubagents(
-      [
+    const results = await runSubagents({
+      tasks: [
         { role: "t0", prompt: "task 0" },
         { role: "t1", prompt: "task 1" },
         { role: "t2", prompt: "task 2" },
         { role: "t3", prompt: "task 3" },
         { role: "t4", prompt: "task 4" },
       ],
-      0,
-      {
+      parentDepth: 0,
+      deps: {
         llmProvider: llm,
         baseToolRegistry: new FakeToolRegistry([]),
         approvalPrompter: new FakeApprovalPrompter("approve"),
@@ -169,11 +174,8 @@ describe("TU-15 / TU-16: subagentOrchestrator", () => {
         contextWindowTokens: 10000,
         maxConcurrency: 3,
       },
-      () => parent,
-      (u) => {
-        parent = u(parent);
-      },
-    );
+      parentSession: parent,
+    });
 
     expect(peak).toBeLessThanOrEqual(3);
     expect(results.length).toBe(5);

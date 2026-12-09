@@ -1,3 +1,4 @@
+import { CLEAR_SCREEN, SGR_RED_SEQUENCE, OSC_TITLE_BELL, ESC, CONTROL_BELL } from "../../../../../src/cli/terminalSequences.ts";
 import { describe, expect, it } from "bun:test";
 import { STYLE, Transcript } from "../../../../../src/cli/tui/model.ts";
 
@@ -58,13 +59,13 @@ describe("TUI model: transcript", () => {
 
   it("strips terminal escape sequences from untrusted output", () => {
     const transcript = new Transcript();
-    transcript.addSystem("safe \x1b[2Jcleared\x1b[31mred");
-    transcript.appendAssistant("\x1b]0;pwned\x07hello\r\n");
+    transcript.addSystem(`safe ${CLEAR_SCREEN}cleared${SGR_RED_SEQUENCE}red`);
+    transcript.appendAssistant(`${OSC_TITLE_BELL}hello\r\n`);
     transcript.flushStream();
 
     const text = transcript.lines.map((line) => line.text).join("\n");
-    expect(text).not.toContain("\x1b");
-    expect(text).not.toContain("\x07");
+    expect(text).not.toContain(ESC);
+    expect(text).not.toContain(CONTROL_BELL);
     expect(text).not.toContain("\r");
     expect(text).toContain("safe clearedred");
     expect(text).toContain("hello");

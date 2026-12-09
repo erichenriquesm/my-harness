@@ -4,6 +4,16 @@ import type { ProjectInstructions, ProjectRule, SkillSummary } from "../core/typ
 
 const MAX_RULE_BYTES = 24_000;
 
+export async function loadProjectInstructions(repoRoot: string): Promise<ProjectInstructions> {
+  const [agentsMd, rules, skills] = await Promise.all([
+    readOptionalFile(path.join(repoRoot, "AGENTS.md")),
+    loadRules(repoRoot),
+    loadSkills(repoRoot),
+  ]);
+
+  return { agentsMd, rules, skills };
+}
+
 function truncateUtf8(content: string, maxBytes: number): string {
   if (Buffer.byteLength(content, "utf8") <= maxBytes) return content.trim();
   const sliced = Buffer.from(content, "utf8").subarray(0, maxBytes).toString("utf8");
@@ -13,7 +23,7 @@ function truncateUtf8(content: string, maxBytes: number): string {
 export function parseSkillFrontmatter(
   rawContent: string,
   fallbackName: string,
-): { readonly name: string; readonly description: string } {
+): Pick<SkillSummary, "name" | "description"> {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(rawContent);
   if (!match || !match[1]) {
     return { name: fallbackName, description: "No description provided." };
@@ -113,14 +123,4 @@ async function loadSkills(repoRoot: string): Promise<readonly SkillSummary[]> {
     }
   }
   return skills;
-}
-
-export async function loadProjectInstructions(repoRoot: string): Promise<ProjectInstructions> {
-  const [agentsMd, rules, skills] = await Promise.all([
-    readOptionalFile(path.join(repoRoot, "AGENTS.md")),
-    loadRules(repoRoot),
-    loadSkills(repoRoot),
-  ]);
-
-  return { agentsMd, rules, skills };
 }

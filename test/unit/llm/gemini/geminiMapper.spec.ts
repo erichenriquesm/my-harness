@@ -1,10 +1,10 @@
 import { ThinkingLevel } from "@google/genai";
 import { describe, expect, it } from "bun:test";
 import { ContextLengthExceededError, LlmQuotaExceededError, LlmTransientError } from "../../../../src/core/errors.ts";
+import { classifyGeminiError } from "../../../../src/llm/gemini/geminiErrorClassifier.ts";
 import type { Message } from "../../../../src/core/types.ts";
 import {
   buildThinkingConfig,
-  classifyGeminiError,
   mapMessagesToGemini,
   mapToolDefinitions,
 } from "../../../../src/llm/gemini/geminiMapper.ts";

@@ -1,13 +1,8 @@
+import { SGR_DIM, SGR_YELLOW, SGR_BOLD_WHITE, SGR_BOLD_RED, SGR_BOLD_YELLOW, styleText } from "./terminalSequences.ts";
 import readline from "node:readline/promises";
 import type { ApprovalRequest } from "../core/types.ts";
 import type { ApprovalPrompter } from "../runtime/contracts.ts";
-
-export interface TerminalApprovalOptions {
-  readonly nonInteractive?: boolean;
-  readonly noColor?: boolean;
-  readonly stdin?: NodeJS.ReadableStream;
-  readonly stdout?: NodeJS.WritableStream;
-}
+import type { TerminalApprovalOptions } from "./types/index.ts";
 
 export class TerminalApprovalPrompter implements ApprovalPrompter {
   private readonly nonInteractive: boolean;
@@ -24,7 +19,7 @@ export class TerminalApprovalPrompter implements ApprovalPrompter {
   }
 
   private color(code: string, text: string): string {
-    return this.useColor ? `\x1b[${code}m${text}\x1b[0m` : text;
+    return this.useColor ? styleText(code, text) : text;
   }
 
   async requestApproval(request: ApprovalRequest): Promise<"approve" | "approve_session" | "deny"> {
@@ -32,21 +27,21 @@ export class TerminalApprovalPrompter implements ApprovalPrompter {
 
     if (this.nonInteractive) {
       this.stdout.write(
-        `\n${this.color("1;31", `[blocked] ${source}:`)} ${request.commandPreview} ${this.color("90", `(${request.reason}) — non-interactive mode.`)}\n` +
-          `  ${this.color("90", "Tip: use --permission-mode autonomous (or /mode in REPL) to adjust permission level.")}\n`,
+        `\n${this.color(SGR_BOLD_RED, `[blocked] ${source}:`)} ${request.commandPreview} ${this.color(SGR_DIM, `(${request.reason}) — non-interactive mode.`)}\n` +
+          `  ${this.color(SGR_DIM, "Tip: use --permission-mode autonomous (or /mode in REPL) to adjust permission level.")}\n`,
       );
       return "deny";
     }
 
-    const border = this.color("33", "┌─");
-    const bottom = this.color("33", "└────────────────────────────────────────────────────────────");
-    const pipe = this.color("33", "│");
+    const border = this.color(SGR_YELLOW, "┌─");
+    const bottom = this.color(SGR_YELLOW, "└────────────────────────────────────────────────────────────");
+    const pipe = this.color(SGR_YELLOW, "│");
 
-    this.stdout.write(`\n${border} ${this.color("1;33", `Approval required · ${source}`)}\n`);
-    this.stdout.write(`${pipe} ${this.color("90", "Reason: ")} ${request.reason}\n`);
-    this.stdout.write(`${pipe} ${this.color("90", "Command:")} ${this.color("1;37", request.commandPreview)}\n`);
+    this.stdout.write(`\n${border} ${this.color(SGR_BOLD_YELLOW, `Approval required · ${source}`)}\n`);
+    this.stdout.write(`${pipe} ${this.color(SGR_DIM, "Reason: ")} ${request.reason}\n`);
+    this.stdout.write(`${pipe} ${this.color(SGR_DIM, "Command:")} ${this.color(SGR_BOLD_WHITE, request.commandPreview)}\n`);
     this.stdout.write(
-      `${pipe} ${this.color("90", "Tip: use /mode (ask | auto-edit | autonomous) to switch permission level.")}\n`,
+      `${pipe} ${this.color(SGR_DIM, "Tip: use /mode (ask | auto-edit | autonomous) to switch permission level.")}\n`,
     );
     this.stdout.write(`${bottom}\n`);
 
@@ -57,7 +52,7 @@ export class TerminalApprovalPrompter implements ApprovalPrompter {
 
     try {
       const promptText = this.color(
-        "1;33",
+        SGR_BOLD_YELLOW,
         "  Allow execution? ([y]es / [a]lways this session / [N]o): ",
       );
       const answer = (await rl.question(promptText)).trim().toLowerCase();

@@ -1,11 +1,7 @@
 import { type KeyToken, KeyDecoder } from "../replInput.ts";
 import type { Frame } from "./model.ts";
-
-export interface ScreenOptions {
-  readonly stdin?: NodeJS.ReadStream;
-  readonly stdout?: NodeJS.WriteStream;
-  readonly useColor?: boolean;
-}
+import type { ScreenOptions } from "./types/index.ts";
+import { CLEAR_TO_END_OF_LINE, CLEAR_TO_END_OF_SCREEN, ENTER_TUI_SCREEN, EXIT_TUI_SCREEN, HIDE_CURSOR, SHOW_CURSOR, cursorPosition } from "../terminalSequences.ts";
 
 /**
  * Owns the terminal: alternate screen buffer, raw mode, key dispatch and
@@ -45,9 +41,7 @@ export class Screen {
     // Alternate buffer, hidden cursor, no autowrap, bracketed paste and the
     // enhanced keyboard protocol used by the classic REPL input. Mouse wheel
     // reporting uses SGR coordinates so trackpads can scroll the transcript.
-    this.stdout.write(
-      "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[2J\x1b[H\x1b[?2004h\x1b[>1u\x1b[>4;1m\x1b[?1000h\x1b[?1006h",
-    );
+    this.stdout.write(ENTER_TUI_SCREEN);
     this.stdin.on("data", this.onData);
     this.stdout.on("resize", this.onResize);
   }
@@ -57,9 +51,7 @@ export class Screen {
     this.started = false;
     this.stdin.off("data", this.onData);
     this.stdout.off("resize", this.onResize);
-    this.stdout.write(
-      "\x1b[?1000l\x1b[?1006l\x1b[<u\x1b[>4;0m\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[?1049l",
-    );
+    this.stdout.write(EXIT_TUI_SCREEN);
     if (!this.wasRaw) this.stdin.setRawMode?.(false);
     this.stdin.pause();
   }
@@ -75,16 +67,16 @@ export class Screen {
   draw(frame: Frame): void {
     if (!this.started) return;
 
-    let out = "\x1b[?25l";
+    let out = HIDE_CURSOR;
     for (let index = 0; index < frame.lines.length; index++) {
-      out += `\x1b[${index + 1};1H${frame.lines[index] ?? ""}\x1b[K`;
+      out += `${cursorPosition(index + 1, 1)}${frame.lines[index] ?? ""}${CLEAR_TO_END_OF_LINE}`;
     }
-    out += "\x1b[J";
+    out += CLEAR_TO_END_OF_SCREEN;
 
     if (!frame.hideCursor && frame.lines.length > 0) {
       const row = Math.min(Math.max(0, frame.cursorRow), frame.lines.length - 1);
       const col = Math.max(0, frame.cursorCol);
-      out += `\x1b[${row + 1};${col + 1}H\x1b[?25h`;
+      out += `${cursorPosition(row + 1, col + 1)}${SHOW_CURSOR}`;
     }
 
     this.stdout.write(out);

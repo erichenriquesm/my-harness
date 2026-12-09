@@ -1,7 +1,7 @@
 import type { ApprovalRequest } from "../../../core/types.ts";
 import type { KeyToken } from "../../replInput.ts";
 import type { ApprovalModal } from "../model.ts";
-import type { ApprovalDecision } from "./types.ts";
+import type { ApprovalDecision } from "./types/index.ts";
 
 export function createApprovalModal(request: ApprovalRequest): ApprovalModal {
   const source = request.agentLabel ? `${request.agentLabel} → ${request.toolName}` : request.toolName;

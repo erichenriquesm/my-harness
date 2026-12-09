@@ -2,7 +2,7 @@
 import { runCli } from "./cli/runCli.ts";
 
 export { runCli };
-export type { RunCliOverrides } from "./cli/runtimeTypes.ts";
+export type { RunCliOverrides } from "./cli/types/index.ts";
 
 if (import.meta.main) {
   runCli(process.argv.slice(2))

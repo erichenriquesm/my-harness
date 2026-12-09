@@ -1,7 +1,7 @@
 import type { Message, Session } from "../../core/types.ts";
 import { buildSystemPrompt } from "../../core/systemPrompt.ts";
-import type { RunAgentTurnDeps, RunAgentTurnInput } from "./types.ts";
-import type { AgentTurnState } from "./types.ts";
+import type { RefreshSystemMessageInput, RunAgentTurnDeps, RunAgentTurnInput } from "./types/index.ts";
+import type { AgentTurnState } from "./types/index.ts";
 
 export function createTurnState(
   input: RunAgentTurnInput,
@@ -25,16 +25,12 @@ function initializeSession(
 ): Session {
   const session = input.session;
   const messages = [...session.messages, userMessage];
-  const updatedMessages = refreshSystemMessage(messages, session, input, deps);
+  const updatedMessages = refreshSystemMessage({ messages, session, input }, deps);
   return { ...session, messages: updatedMessages, updatedAt: deps.clock.now().toISOString() };
 }
 
-export function refreshSystemMessage(
-  messages: readonly Message[],
-  session: Session,
-  input: RunAgentTurnInput,
-  deps: RunAgentTurnDeps,
-): Message[] {
+export function refreshSystemMessage(request: RefreshSystemMessageInput, deps: RunAgentTurnDeps): Message[] {
+  const { messages, session, input } = request;
   const content = input.systemPromptOverride ?? buildSystemPrompt({
     repoRoot: session.repoRoot,
     plan: session.plan,

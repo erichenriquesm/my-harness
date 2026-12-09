@@ -3,11 +3,7 @@ import path from "node:path";
 import type { ToolDefinition, ToolExecutionContext, ToolResult } from "../core/types.ts";
 import type { ToolExecutor } from "../runtime/contracts.ts";
 import { createSimpleUnifiedDiff, resolveSafePath } from "./fsHelpers.ts";
-
-interface Hunk {
-  readonly oldStart: number;
-  readonly lines: readonly string[];
-}
+import type { Hunk } from "./types/index.ts";
 
 function parseUnifiedHunks(patchText: string): Hunk[] {
   const rawLines = patchText.split(/\r?\n/);

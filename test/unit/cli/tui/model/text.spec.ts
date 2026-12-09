@@ -1,11 +1,13 @@
+import { CONTROL_BELL, CONTROL_BACKSPACE } from "../../../../../src/cli/terminalSequences.ts";
+import { SGR_RED_SEQUENCE, ANSI_RESET } from "../../../../../src/cli/terminalSequences.ts";
 import { describe, expect, it } from "bun:test";
 import { padBetween, paint, sanitizeText, STYLE, truncateAnsi, visibleWidth, wrapPlain } from "../../../../../src/cli/tui/model.ts";
 
 describe("TUI model: sanitization", () => {
   it("removes CSI sequences and control characters but keeps newlines and tabs", () => {
-    expect(sanitizeText("a\x1b[31mb\x1b[0m")).toBe("ab");
+    expect(sanitizeText(`a${SGR_RED_SEQUENCE}b${ANSI_RESET}`)).toBe("ab");
     expect(sanitizeText("line1\nline2\ttab")).toBe("line1\nline2\ttab");
-    expect(sanitizeText("bell\x07 cr\r back\x08")).toBe("bell cr back");
+    expect(sanitizeText(`bell${CONTROL_BELL} cr\r back${CONTROL_BACKSPACE}`)).toBe("bell cr back");
   });
 });
 

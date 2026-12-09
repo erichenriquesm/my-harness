@@ -1,4 +1,3 @@
-import type { AuditLogger, Clock } from "../runtime/contracts.ts";
 import { DefineAgentTool } from "../tools/agentTools/defineAgentTool.ts";
 import { InvokeAgentTool } from "../tools/agentTools/invokeAgentTool.ts";
 import { OrchestrateAgentsTool } from "../tools/agentTools/orchestrateAgentsTool.ts";
@@ -13,8 +12,10 @@ import { SearchTextTool } from "../tools/searchText.ts";
 import { DefaultToolRegistry } from "../tools/toolRegistry.ts";
 import { UpdatePlanTool } from "../tools/updatePlan.ts";
 import { WriteFileTool } from "../tools/writeFile.ts";
+import type { CreateToolRegistryInput } from "./types/index.ts";
 
-export function createToolRegistry(commandTimeoutMs: number, auditLogger: AuditLogger, clock: Clock) {
+export function createToolRegistry(input: CreateToolRegistryInput) {
+  const { commandTimeoutMs, auditLogger, clock } = input;
   const baseTools = createBaseTools(commandTimeoutMs);
   const baseRegistry = new DefaultToolRegistry(baseTools);
   return new DefaultToolRegistry([

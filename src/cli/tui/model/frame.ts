@@ -1,6 +1,6 @@
 import { STYLE } from "./styles.ts";
 import { clipPlain, layoutInput, padBetween, paint, truncateAnsi, wrapPlain } from "./textLayout.ts";
-import type { Frame, FrameInput, StatusState, StyledLine, Suggestion } from "./types.ts";
+import type { Frame, FrameInput, StatusState, StyledLine, Suggestion } from "./types/index.ts";
 
 function formatTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
@@ -14,7 +14,8 @@ function shortId(sessionId: string | undefined): string {
   return compact.length > 8 ? compact.slice(0, 8) : compact;
 }
 
-function buildHeader(status: StatusState, cols: number, useColor: boolean): string[] {
+function buildHeader(input: { readonly status: StatusState; readonly cols: number; readonly useColor: boolean }): string[] {
+  const { status, cols, useColor } = input;
   const sessionTag = status.sessionId ? ` · ${shortId(status.sessionId)}` : "";
   const branch = status.gitBranch ? ` · ${status.gitBranch}` : "";
   const left = `${paint(STYLE.title, " my-harness", useColor)}${paint(STYLE.dim, sessionTag, useColor)}`;
@@ -26,7 +27,13 @@ function buildHeader(status: StatusState, cols: number, useColor: boolean): stri
   return [padBetween(left, right, cols), paint(STYLE.dim, "─".repeat(cols), useColor)];
 }
 
-function buildFooter(status: StatusState, scrollOffset: number, cols: number, useColor: boolean): string {
+function buildFooter(input: {
+  readonly status: StatusState;
+  readonly scrollOffset: number;
+  readonly cols: number;
+  readonly useColor: boolean;
+}): string {
+  const { status, scrollOffset, cols, useColor } = input;
   const pct = status.contextWindowTokens > 0
     ? ((status.lastPromptTokens / status.contextWindowTokens) * 100).toFixed(0)
     : "0";
@@ -41,7 +48,13 @@ function buildFooter(status: StatusState, scrollOffset: number, cols: number, us
   return padBetween(left, paint(STYLE.dim, right, useColor), cols);
 }
 
-function renderInputLine(raw: string, prompt: string, cols: number, useColor: boolean): string {
+function renderInputLine(input: {
+  readonly raw: string;
+  readonly prompt: string;
+  readonly cols: number;
+  readonly useColor: boolean;
+}): string {
+  const { raw, prompt, cols, useColor } = input;
   if (raw.startsWith(prompt) && prompt.length > 0) {
     const rest = raw.slice(prompt.length);
     const rendered = `${paint(STYLE.accent, prompt, useColor)}${paint(STYLE.user, rest, useColor)}`;
@@ -50,7 +63,8 @@ function renderInputLine(raw: string, prompt: string, cols: number, useColor: bo
   return truncateAnsi(paint(STYLE.user, raw, useColor), cols);
 }
 
-function renderSuggestion(item: Suggestion, cols: number, useColor: boolean): string {
+function renderSuggestion(input: { readonly item: Suggestion; readonly cols: number; readonly useColor: boolean }): string {
+  const { item, cols, useColor } = input;
   const usage = clipPlain(item.usage, 24).padEnd(24);
   const line = `${paint(STYLE.accent, usage, useColor)} ${paint(STYLE.dim, item.description, useColor)}`;
   return truncateAnsi(`  ${line}`, cols);
@@ -65,7 +79,7 @@ export function buildFrame(input: FrameInput): Frame {
   const rows = Math.max(8, input.rows);
   const useColor = input.useColor;
 
-  const header = buildHeader(input.status, cols, useColor);
+  const header = buildHeader({ status: input.status, cols, useColor });
 
   // Input block (or approval modal).
   const modal = input.modal;
@@ -74,7 +88,12 @@ export function buildFrame(input: FrameInput): Frame {
   let cursorColInBlock = 0;
 
   if (!modal) {
-    const layout = layoutInput(input.inputBuffer, input.inputCursor, input.inputPrompt, cols);
+    const layout = layoutInput({
+      buffer: input.inputBuffer,
+      cursor: input.inputCursor,
+      prompt: input.inputPrompt,
+      columns: cols,
+    });
     inputVisual = [...layout.rows];
     cursorRowInBlock = layout.cursorRow;
     cursorColInBlock = layout.cursorCol;
@@ -144,7 +163,7 @@ export function buildFrame(input: FrameInput): Frame {
       if (hidden > 0 && i === suggestionRows - 1) {
         lines.push(truncateAnsi(paint(STYLE.dim, `  … +${hidden} more`, useColor), cols));
       } else {
-        lines.push(renderSuggestion(suggestions[i]!, cols, useColor));
+        lines.push(renderSuggestion({ item: suggestions[i]!, cols, useColor }));
       }
     }
   }
@@ -159,12 +178,12 @@ export function buildFrame(input: FrameInput): Frame {
   } else {
     for (let i = 0; i < inputHeight; i++) {
       const raw = inputVisual[inputWindowStart + i];
-      lines.push(raw ? renderInputLine(raw, input.inputPrompt, cols, useColor) : "");
+      lines.push(raw ? renderInputLine({ raw, prompt: input.inputPrompt, cols, useColor }) : "");
     }
   }
 
   lines.push(paint(STYLE.dim, "─".repeat(cols), useColor));
-  lines.push(buildFooter(input.status, offset, cols, useColor));
+  lines.push(buildFooter({ status: input.status, scrollOffset: offset, cols, useColor }));
 
   const inputTop = header.length + viewport + 1 + suggestionRows;
   const cursorVisible = !modal

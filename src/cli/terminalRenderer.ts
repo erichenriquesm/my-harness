@@ -1,13 +1,10 @@
+import { SGR_DIM, SGR_YELLOW, SGR_BOLD_GREEN, SGR_BOLD_MAGENTA, SGR_BOLD_CYAN, SGR_GREEN, SGR_RED, SGR_BOLD_WHITE, SGR_CYAN, CLEAR_CURRENT_LINE, styleText } from "./terminalSequences.ts";
 import type { TaskPlan, ToolResult } from "../core/types.ts";
-import type { UiRenderer } from "../runtime/contracts.ts";
+import type { RetryNotice, SubagentEnded, SubagentProgress, SubagentStarted, UiRenderer } from "../runtime/contracts.ts";
 import { highlightCodeBlock } from "./syntaxHighlighter.ts";
-
-export interface TerminalRendererOptions {
-  readonly stdout?: NodeJS.WriteStream;
-  readonly stderr?: NodeJS.WriteStream;
-  readonly noColor?: boolean;
-  readonly isTTY?: boolean;
-}
+import type { StatusState } from "./tui/model.ts";
+import type { TerminalRendererOptions } from "./types/index.ts";
+export type { TerminalRendererOptions } from "./types/index.ts";
 
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
 
@@ -30,7 +27,7 @@ export class TerminalRenderer implements UiRenderer {
   }
 
   private color(code: string, text: string): string {
-    return this.useColor ? `\x1b[${code}m${text}\x1b[0m` : text;
+    return this.useColor ? styleText(code, text) : text;
   }
 
   private startTransient(label: string): void {
@@ -43,7 +40,7 @@ export class TerminalRenderer implements UiRenderer {
     const renderFrame = () => {
       const frame = SPINNER_FRAMES[this.spinnerIndex % SPINNER_FRAMES.length] ?? "⠋";
       this.spinnerIndex += 1;
-      this.stdout.write(`\r\x1b[2K${this.color("90", `${frame} ${label}`)}`);
+      this.stdout.write(`\r${CLEAR_CURRENT_LINE}${this.color(SGR_DIM, `${frame} ${label}`)}`);
     };
 
     renderFrame();
@@ -56,7 +53,7 @@ export class TerminalRenderer implements UiRenderer {
       this.spinnerTimer = null;
     }
     if (this.hasTransientLine) {
-      this.stdout.write("\r\x1b[2K");
+      this.stdout.write(`\r${CLEAR_CURRENT_LINE}`);
       this.hasTransientLine = false;
     }
   }
@@ -67,13 +64,14 @@ export class TerminalRenderer implements UiRenderer {
     this.startTransient("Thinking...");
   }
 
-  onRetry(attempt: number, maxAttempts: number, delayMs: number, reason: string): void {
+  onRetry(notice: RetryNotice): void {
+    const { attempt, maxAttempts, delayMs, reason } = notice;
     this.clearTransient();
     const waitLabel = delayMs >= 1000 ? `${(delayMs / 1000).toFixed(1)}s` : `${delayMs}ms`;
     const compactReason = reason.replace(/\s+/g, " ").trim();
     const shortReason = compactReason.length > 120 ? `${compactReason.slice(0, 117)}...` : compactReason;
     this.stdout.write(
-      `${this.color("33", `\n⏳ [retry ${attempt}/${maxAttempts}]`)} ${this.color("90", `retrying in ${waitLabel} (${shortReason})`)}\n`,
+      `${this.color(SGR_YELLOW, `\n⏳ [retry ${attempt}/${maxAttempts}]`)} ${this.color(SGR_DIM, `retrying in ${waitLabel} (${shortReason})`)}\n`,
     );
     this.startTransient(`Retrying in ${waitLabel} (attempt ${attempt + 1}/${maxAttempts})...`);
   }
@@ -81,10 +79,10 @@ export class TerminalRenderer implements UiRenderer {
   onThoughtDelta(text: string): void {
     this.clearTransient();
     if (!this.wroteThoughtHeader) {
-      this.stdout.write(this.color("90", "\n[thought] "));
+      this.stdout.write(this.color(SGR_DIM, "\n[thought] "));
       this.wroteThoughtHeader = true;
     }
-    this.stdout.write(this.color("90", text));
+    this.stdout.write(this.color(SGR_DIM, text));
   }
 
   private textBuffer = "";
@@ -97,7 +95,7 @@ export class TerminalRenderer implements UiRenderer {
     if (!this.wroteTextInTurn) {
       this.stdout.write(this.wroteThoughtHeader ? "\n\n" : "\n");
       if (this.isTTY) {
-        this.stdout.write(this.color("1;32", "◆ "));
+        this.stdout.write(this.color(SGR_BOLD_GREEN, "◆ "));
       }
     }
     this.wroteTextInTurn = true;
@@ -137,15 +135,15 @@ export class TerminalRenderer implements UiRenderer {
     this.clearTransient();
     this.wroteTextInTurn = false;
     const preview = this.formatArgsPreview(args);
-    const badge = this.color("1;35", "⚙️  TOOL");
-    this.stdout.write(`\n${badge} ${this.color("1;36", toolName)}${preview ? this.color("90", ` (${preview})`) : ""}\n`);
+    const badge = this.color(SGR_BOLD_MAGENTA, "⚙️  TOOL");
+    this.stdout.write(`\n${badge} ${this.color(SGR_BOLD_CYAN, toolName)}${preview ? this.color(SGR_DIM, ` (${preview})`) : ""}\n`);
     this.startTransient(`Running ${toolName}...`);
   }
 
   onToolResult(result: ToolResult): void {
     this.clearTransient();
-    const badge = result.ok ? this.color("32", "✔ SUCCESS") : this.color("31", "✘ FAILED");
-    this.stdout.write(`  └─ ${badge} ${this.color("90", result.toolName)}\n`);
+    const badge = result.ok ? this.color(SGR_GREEN, "✔ SUCCESS") : this.color(SGR_RED, "✘ FAILED");
+    this.stdout.write(`  └─ ${badge} ${this.color(SGR_DIM, result.toolName)}\n`);
     if (result.diff) {
       this.renderDiff(result.diff);
     }
@@ -153,44 +151,47 @@ export class TerminalRenderer implements UiRenderer {
 
   onPlanUpdated(plan: TaskPlan): void {
     this.clearTransient();
-    this.stdout.write(this.color("1;35", "\n📋 Agent Plan:\n"));
+    this.stdout.write(this.color(SGR_BOLD_MAGENTA, "\n📋 Agent Plan:\n"));
     for (const item of plan.items) {
       const icon =
         item.status === "completed"
-          ? this.color("32", "✔")
+          ? this.color(SGR_GREEN, "✔")
           : item.status === "in_progress"
-            ? this.color("33", "▶")
+            ? this.color(SGR_YELLOW, "▶")
             : item.status === "failed"
-              ? this.color("31", "✘")
-              : this.color("90", "•");
-      const titleColor = item.status === "completed" ? "90" : item.status === "in_progress" ? "1;37" : "90";
-      this.stdout.write(`  ${icon} ${this.color("36", item.id)}. ${this.color(titleColor, item.title)}\n`);
+              ? this.color(SGR_RED, "✘")
+              : this.color(SGR_DIM, "•");
+      const titleColor = item.status === "completed" ? SGR_DIM : item.status === "in_progress" ? SGR_BOLD_WHITE : SGR_DIM;
+      this.stdout.write(`  ${icon} ${this.color(SGR_CYAN, item.id)}. ${this.color(titleColor, item.title)}\n`);
     }
   }
 
   onWarning(message: string): void {
     this.clearTransient();
-    this.stderr.write(this.color("33", `\n⚠️  [warning] ${message}\n`));
+    this.stderr.write(this.color(SGR_YELLOW, `\n⚠️  [warning] ${message}\n`));
   }
 
-  onSubagentStart(subagentId: string, agentName: string, role: string): void {
+  onSubagentStart(started: SubagentStarted): void {
+    const { subagentId, agentName, role } = started;
     this.clearTransient();
     this.stdout.write(
-      this.color("36", `\n[agent:${agentName} (${subagentId})] `) + this.color("90", `started: ${role}\n`),
+      this.color(SGR_CYAN, `\n[agent:${agentName} (${subagentId})] `) + this.color(SGR_DIM, `started: ${role}\n`),
     );
   }
 
-  onSubagentProgress(subagentId: string, agentName: string, message: string): void {
+  onSubagentProgress(progress: SubagentProgress): void {
+    const { subagentId, agentName, message } = progress;
     this.clearTransient();
-    this.stdout.write(this.color("90", `  [agent:${agentName} (${subagentId})] ${message}\n`));
+    this.stdout.write(this.color(SGR_DIM, `  [agent:${agentName} (${subagentId})] ${message}\n`));
   }
 
-  onSubagentEnd(subagentId: string, agentName: string, status: string, durationMs: number): void {
+  onSubagentEnd(ended: SubagentEnded): void {
+    const { subagentId, agentName, status, durationMs } = ended;
     this.clearTransient();
-    const icon = status === "completed" ? this.color("32", "✔") : this.color("31", "✘");
+    const icon = status === "completed" ? this.color(SGR_GREEN, "✔") : this.color(SGR_RED, "✘");
     const secs = (durationMs / 1000).toFixed(1);
     this.stdout.write(
-      `${icon} ${this.color("36", `[agent:${agentName} (${subagentId})]`)} ${status} (${secs}s)\n`,
+      `${icon} ${this.color(SGR_CYAN, `[agent:${agentName} (${subagentId})]`)} ${status} (${secs}s)\n`,
     );
   }
 
@@ -201,26 +202,30 @@ export class TerminalRenderer implements UiRenderer {
     }
   }
 
-  renderStatusBar(model: string, reasoning: string, permissionMode: string, tokenUsage: { lastPromptTokens: number; totalTokens: number }, contextWindowTokens: number): void {
+  renderStatusBar(status: StatusState): void {
     if (!this.isTTY) return;
-    const promptTokens = tokenUsage.lastPromptTokens > 0 ? tokenUsage.lastPromptTokens : 0;
-    const pct = contextWindowTokens > 0 ? Math.min(100, (promptTokens / contextWindowTokens) * 100).toFixed(1) : "0.0";
+    const promptTokens = status.lastPromptTokens > 0 ? status.lastPromptTokens : 0;
+    const pct = status.contextWindowTokens > 0
+      ? Math.min(100, (promptTokens / status.contextWindowTokens) * 100).toFixed(1)
+      : "0.0";
     const barWidth = 10;
-    const filled = Math.round((Math.min(promptTokens, contextWindowTokens) / (contextWindowTokens || 1)) * barWidth);
+    const filled = Math.round(
+      (Math.min(promptTokens, status.contextWindowTokens) / (status.contextWindowTokens || 1)) * barWidth,
+    );
     const progressBlock = "█".repeat(Math.max(0, filled)) + "░".repeat(Math.max(0, barWidth - filled));
 
-    const statusLine = this.color("90", "┌─ ") +
-      this.color("1;36", model) +
-      this.color("90", ` │ 🧠 ${reasoning} │ 🛡️ ${permissionMode} │ 📊 [${progressBlock}] ${pct}% (${promptTokens}/${contextWindowTokens})`);
+    const statusLine = this.color(SGR_DIM, "┌─ ") +
+      this.color(SGR_BOLD_CYAN, status.model) +
+      this.color(SGR_DIM, ` │ 🧠 ${status.reasoning} │ 🛡️ ${status.permissionMode} │ 📊 [${progressBlock}] ${pct}% (${promptTokens}/${status.contextWindowTokens})`);
 
     this.stdout.write(`${statusLine}\n`);
   }
 
   private colorDiffLine(line: string): string {
-    if (line.startsWith("+") && !line.startsWith("+++")) return this.color("32", line);
-    if (line.startsWith("-") && !line.startsWith("---")) return this.color("31", line);
-    if (line.startsWith("@@")) return this.color("36", line);
-    return this.color("90", line);
+    if (line.startsWith("+") && !line.startsWith("+++")) return this.color(SGR_GREEN, line);
+    if (line.startsWith("-") && !line.startsWith("---")) return this.color(SGR_RED, line);
+    if (line.startsWith("@@")) return this.color(SGR_CYAN, line);
+    return this.color(SGR_DIM, line);
   }
 
   private renderDiff(diff: string): void {

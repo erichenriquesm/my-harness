@@ -1,16 +1,15 @@
-import type { LlmStreamEvent, Message, Session } from "../../core/types.ts";
-import type { RunAgentTurnDeps, TurnCompleteEvent } from "./types.ts";
+import type { LlmStreamEvent, Session } from "../../core/types.ts";
+import type { RunAgentTurnDeps, StreamModelTurnInput, TurnCompleteEvent } from "./types/index.ts";
 
 export async function streamModelTurn(
-  session: Session,
-  messages: readonly Message[],
+  input: StreamModelTurnInput,
   deps: RunAgentTurnDeps,
-  signal?: AbortSignal,
 ): Promise<TurnCompleteEvent> {
+  const { session, signal } = input;
   deps.uiRenderer.onThinkingStart?.();
   let completed: TurnCompleteEvent | undefined;
 
-  for await (const event of deps.llmProvider.streamTurn(createRequest(session, messages, deps), signal)) {
+  for await (const event of deps.llmProvider.streamTurn(createRequest(session, deps), signal)) {
     renderEvent(event, deps);
     if (event.type === "turn_complete") completed = event;
   }
@@ -19,11 +18,11 @@ export async function streamModelTurn(
   return completed;
 }
 
-function createRequest(session: Session, messages: readonly Message[], deps: RunAgentTurnDeps) {
+function createRequest(session: Session, deps: RunAgentTurnDeps) {
   return {
     model: session.model,
     reasoningEffort: session.reasoningEffort,
-    messages,
+    messages: session.messages,
     tools: deps.toolRegistry.getDefinitions(),
     includeThoughts: session.reasoningEffort !== "off",
   };
@@ -34,7 +33,12 @@ function renderEvent(
   deps: RunAgentTurnDeps,
 ): void {
   if (event.type === "retry_wait") {
-    deps.uiRenderer.onRetry?.(event.attempt, event.maxAttempts, event.delayMs, event.reason);
+    deps.uiRenderer.onRetry?.({
+      attempt: event.attempt,
+      maxAttempts: event.maxAttempts,
+      delayMs: event.delayMs,
+      reason: event.reason,
+    });
     return;
   }
   if (event.type === "thought_delta") {

@@ -1,17 +1,11 @@
-import { MissingConfigError } from "../core/errors.ts";
-import type { IdGenerator, LlmProvider } from "../runtime/contracts.ts";
+import { HARNESS_ERROR_CODE, MissingConfigError } from "../core/errors.ts";
+import type { LlmProviderFactory, CreateLlmProviderInput } from "./types/providers.ts";
+import type { LlmProvider } from "../runtime/contracts.ts";
 import { AnthropicLlmProvider } from "./anthropic/anthropicProvider.ts";
 import { GeminiLlmProvider } from "./gemini/geminiProvider.ts";
 import { OpenAILlmProvider } from "./openai/openaiProvider.ts";
 
-export interface CreateLlmProviderInput {
-  readonly provider: string;
-  readonly apiKey: string;
-  readonly idGenerator: IdGenerator;
-  readonly baseUrl?: string;
-}
-
-export type LlmProviderFactory = (input: CreateLlmProviderInput) => LlmProvider;
+export type { CreateLlmProviderInput, LlmProviderFactory } from "./types/providers.ts";
 
 const createAnthropic: LlmProviderFactory = (input) =>
   new AnthropicLlmProvider({
@@ -52,7 +46,7 @@ export function createLlmProvider(
   if (!factory) {
     const supported = [...factories.keys()].join(", ");
     throw new MissingConfigError(
-      "UNSUPPORTED_PROVIDER",
+      HARNESS_ERROR_CODE.UNSUPPORTED_PROVIDER,
       `Unsupported LLM provider "${input.provider}". Supported providers: ${supported}.`,
     );
   }

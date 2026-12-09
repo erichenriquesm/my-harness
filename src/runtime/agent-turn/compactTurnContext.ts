@@ -1,27 +1,27 @@
+import { AUDIT_EVENT_TYPE } from "../../core/types.ts";
 import type { Session } from "../../core/types.ts";
 import { compactContext } from "../compactContext.ts";
-import type { RunAgentTurnDeps, RunAgentTurnInput } from "./types.ts";
+import type { CompactTurnContextInput, RunAgentTurnDeps } from "./types/index.ts";
 
 export async function compactTurnContext(
-  session: Session,
-  input: RunAgentTurnInput,
+  input: CompactTurnContextInput,
   deps: RunAgentTurnDeps,
-  signal?: AbortSignal,
 ): Promise<Session> {
+  const { session, turnInput, signal } = input;
   const result = await compactContext({
     messages: session.messages,
     plan: session.plan,
     model: session.model,
     reasoningEffort: session.reasoningEffort,
     lastPromptTokens: session.tokenUsage.lastPromptTokens,
-    contextWindowTokens: input.contextWindowTokens,
+    contextWindowTokens: turnInput.contextWindowTokens,
   }, deps, signal);
   if (!result.compacted) return session;
 
   await deps.auditLogger.log({
     timestamp: deps.clock.now().toISOString(),
     sessionId: session.id,
-    eventType: "compaction",
+    eventType: AUDIT_EVENT_TYPE.COMPACTION,
     summary: "Context compacted automatically at >= 80% window",
     ok: true,
   });

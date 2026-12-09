@@ -1,15 +1,13 @@
 import { LlmQuotaExceededError, LlmTransientError } from "../core/errors.ts";
-import type { LlmStreamEvent } from "../core/types.ts";
+import type {
+  JitterDelayInput,
+  RetryOptions,
+  RetryWaitEvent,
+  StreamAttempt,
+  StreamAttemptInput,
+} from "./types/retry.ts";
 
-export type RetryWaitEvent = Extract<LlmStreamEvent, { readonly type: "retry_wait" }>;
-
-export interface RetryOptions {
-  readonly baseMs: number;
-  readonly capMs: number;
-  readonly maxAttempts: number;
-  readonly maxRetryDelayMs?: number;
-  readonly random?: () => number;
-}
+export type { RetryOptions, RetryWaitEvent, StreamAttemptInput } from "./types/retry.ts";
 
 const DEFAULT_OPTIONS: RetryOptions = {
   baseMs: 500,
@@ -27,9 +25,9 @@ export function extractRetryAfterMs(error: Error): number | undefined {
   return unit === "ms" ? Math.ceil(value) : Math.ceil(value * 1000);
 }
 
-function computeFullJitterDelay(attempt: number, baseMs: number, capMs: number, random: () => number): number {
-  const maxDelay = Math.min(capMs, baseMs * 2 ** attempt);
-  return Math.floor(random() * maxDelay);
+function computeFullJitterDelay(input: JitterDelayInput): number {
+  const maxDelay = Math.min(input.capMs, input.baseMs * 2 ** input.attempt);
+  return Math.floor(input.random() * maxDelay);
 }
 
 function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
@@ -51,19 +49,9 @@ function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-interface StreamAttempt<T> {
-  readonly stream: T;
-  readonly signal: AbortSignal;
-  close(): void;
-}
-
 /** Keeps the timeout and caller cancellation attached while the response is read. */
-export async function openStreamAttempt<T>(
-  timeoutMs: number,
-  timeoutMessage: string,
-  signal: AbortSignal | undefined,
-  operation: (attemptSignal: AbortSignal) => Promise<T>,
-): Promise<StreamAttempt<T>> {
+export async function openStreamAttempt<T>(input: StreamAttemptInput<T>): Promise<StreamAttempt<T>> {
+  const { timeoutMs, timeoutMessage, signal, operation } = input;
   signal?.throwIfAborted();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error(timeoutMessage)), timeoutMs);
@@ -118,7 +106,7 @@ export async function* withRetryStream<T>(
       const delay =
         hintedDelay !== undefined
           ? Math.min(maxDelay, hintedDelay + 250)
-          : computeFullJitterDelay(attempt, cfg.baseMs, cfg.capMs, rand);
+          : computeFullJitterDelay({ attempt, baseMs: cfg.baseMs, capMs: cfg.capMs, random: rand });
 
       yield {
         type: "retry_wait",

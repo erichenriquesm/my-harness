@@ -1,20 +1,21 @@
-import type { PermissionDecision, PermissionMode } from "./types.ts";
+import { PERMISSION_OUTCOME, TOOL_NAME } from "./types.ts";
+import type { DestructiveShellPattern, PermissionDecision, PermissionEvaluationInput, PermissionMode } from "./types.ts";
 import { isInsideWorkspace } from "./workspacePath.ts";
 
-const PATH_TOOLS = new Set([
-  "readFile",
-  "listDirectory",
-  "searchText",
-  "findFiles",
-  "writeFile",
-  "editFile",
-  "applyPatch",
+const PATH_TOOLS = new Set<string>([
+  TOOL_NAME.READ_FILE,
+  TOOL_NAME.LIST_DIRECTORY,
+  TOOL_NAME.SEARCH_TEXT,
+  TOOL_NAME.FIND_FILES,
+  TOOL_NAME.WRITE_FILE,
+  TOOL_NAME.EDIT_FILE,
+  TOOL_NAME.APPLY_PATCH,
 ]);
 
-const WRITE_TOOLS = new Set(["writeFile", "editFile", "applyPatch"]);
+const WRITE_TOOLS = new Set<string>([TOOL_NAME.WRITE_FILE, TOOL_NAME.EDIT_FILE, TOOL_NAME.APPLY_PATCH]);
 const READ_ONLY_GIT_ACTIONS = new Set(["status", "diff", "log", "branch"]);
 
-const DESTRUCTIVE_SHELL_PATTERNS: readonly { readonly pattern: RegExp; readonly reason: string }[] = [
+const DESTRUCTIVE_SHELL_PATTERNS: readonly DestructiveShellPattern[] = [
   { pattern: /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|--recursive\s+--force|--force\s+--recursive)\b/, reason: "Recursive forced deletion (rm -rf)" },
   { pattern: /\bgit\s+push\b/, reason: "Remote git push operation" },
   { pattern: /\bgit\s+reset\s+--hard\b/, reason: "Destructive git reset --hard" },
@@ -34,45 +35,85 @@ const DESTRUCTIVE_GIT_SUBCOMMANDS = new Map<string, string>([
   ["rebase", "Git history rewrite (rebase)"],
 ]);
 
-function splitCommandSegments(command: string): string[] {
-  return command
-    .split(/&&|\|\||;|\||\n/)
-    .map((segment) => segment.trim())
-    .filter((segment) => segment.length > 0);
+/** Evaluates whether a tool call can execute autonomously or requires explicit user confirmation. */
+export function evaluatePermission(input: PermissionEvaluationInput): PermissionDecision {
+  const request = { ...input, mode: input.mode ?? "ask" };
+  if (PATH_TOOLS.has(request.toolName)) return checkPathTool(request);
+  if (request.toolName === TOOL_NAME.RUN_COMMAND) {
+    const command = typeof request.args.command === "string" ? request.args.command : "";
+    return checkShellCommand(command, request.mode);
+  }
+  if (request.toolName === TOOL_NAME.GIT) return checkGitTool(request.args, request.mode);
+  return { outcome: PERMISSION_OUTCOME.ALLOW };
+}
+
+function checkPathTool(input: PermissionEvaluationInput): PermissionDecision {
+  const { toolName, args, repoRoot } = input;
+  const mode = input.mode ?? "ask";
+  const rawPath = typeof args.path === "string" ? args.path : ".";
+  if (!isInsideWorkspace(repoRoot, rawPath)) {
+    return {
+      outcome: PERMISSION_OUTCOME.REQUIRE_CONFIRMATION,
+      reason: `Access outside workspace root (${repoRoot})`,
+      commandPreview: `${toolName}: ${rawPath}`,
+      isDestructive: true,
+    };
+  }
+  if (WRITE_TOOLS.has(toolName) && mode === "ask") {
+    return {
+      outcome: PERMISSION_OUTCOME.REQUIRE_CONFIRMATION,
+      reason: `File modification (${toolName}) in ask mode`,
+      commandPreview: `${toolName}: ${rawPath}`,
+    };
+  }
+  return { outcome: PERMISSION_OUTCOME.ALLOW };
 }
 
 function checkShellCommand(command: string, mode: PermissionMode): PermissionDecision {
   if (/`[^`]+`|\$\([^)]+\)/.test(command)) {
     return {
-      outcome: "require_confirmation",
+      outcome: PERMISSION_OUTCOME.REQUIRE_CONFIRMATION,
       reason: "Command contains subshell evaluation",
       commandPreview: command,
       isDestructive: true,
     };
   }
 
-  for (const segment of splitCommandSegments(command)) {
-    for (const rule of DESTRUCTIVE_SHELL_PATTERNS) {
-      if (rule.pattern.test(segment)) {
-        return {
-          outcome: "require_confirmation",
-          reason: rule.reason,
-          commandPreview: command,
-          isDestructive: true,
-        };
-      }
-    }
-  }
+  const destructivePattern = findDestructiveShellPattern(command);
+  if (destructivePattern) return confirmationForDestructiveCommand(command, destructivePattern);
 
   if (mode !== "autonomous") {
     return {
-      outcome: "require_confirmation",
+      outcome: PERMISSION_OUTCOME.REQUIRE_CONFIRMATION,
       reason: `Shell command execution (mode: ${mode})`,
       commandPreview: command,
     };
   }
+  return { outcome: PERMISSION_OUTCOME.ALLOW };
+}
 
-  return { outcome: "allow" };
+function findDestructiveShellPattern(command: string): DestructiveShellPattern | undefined {
+  for (const segment of splitCommandSegments(command)) {
+    const match = DESTRUCTIVE_SHELL_PATTERNS.find((rule) => rule.pattern.test(segment));
+    if (match) return match;
+  }
+  return undefined;
+}
+
+function confirmationForDestructiveCommand(command: string, pattern: DestructiveShellPattern): PermissionDecision {
+  return {
+    outcome: PERMISSION_OUTCOME.REQUIRE_CONFIRMATION,
+    reason: pattern.reason,
+    commandPreview: command,
+    isDestructive: true,
+  };
+}
+
+function splitCommandSegments(command: string): string[] {
+  return command
+    .split(/&&|\|\||;|\||\n/)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0);
 }
 
 function checkGitTool(args: Record<string, unknown>, mode: PermissionMode): PermissionDecision {
@@ -83,64 +124,16 @@ function checkGitTool(args: Record<string, unknown>, mode: PermissionMode): Perm
   const preview = `git ${action} ${extraArgs.join(" ")}`.trim();
 
   if (action === "reset" && extraArgs.includes("--hard")) {
-    return { outcome: "require_confirmation", reason: "Destructive git reset --hard", commandPreview: preview, isDestructive: true };
+    return { outcome: PERMISSION_OUTCOME.REQUIRE_CONFIRMATION, reason: "Destructive git reset --hard", commandPreview: preview, isDestructive: true };
   }
-
   if (action === "branch" && extraArgs.includes("-D")) {
-    return { outcome: "require_confirmation", reason: "Forced branch deletion (git branch -D)", commandPreview: preview, isDestructive: true };
+    return { outcome: PERMISSION_OUTCOME.REQUIRE_CONFIRMATION, reason: "Forced branch deletion (git branch -D)", commandPreview: preview, isDestructive: true };
   }
 
   const mappedReason = DESTRUCTIVE_GIT_SUBCOMMANDS.get(action);
   if (mappedReason) {
-    return { outcome: "require_confirmation", reason: mappedReason, commandPreview: preview, isDestructive: true };
+    return { outcome: PERMISSION_OUTCOME.REQUIRE_CONFIRMATION, reason: mappedReason, commandPreview: preview, isDestructive: true };
   }
-
-  if (READ_ONLY_GIT_ACTIONS.has(action)) {
-    return { outcome: "allow" };
-  }
-
+  if (READ_ONLY_GIT_ACTIONS.has(action)) return { outcome: PERMISSION_OUTCOME.ALLOW };
   return checkShellCommand(preview, mode);
-}
-
-/**
- * Evaluates whether a tool call can execute autonomously or requires explicit user confirmation.
- */
-export function evaluatePermission(
-  toolName: string,
-  args: Record<string, unknown>,
-  repoRoot: string,
-  mode: PermissionMode = "ask",
-): PermissionDecision {
-  if (PATH_TOOLS.has(toolName)) {
-    const rawPath = typeof args.path === "string" ? args.path : ".";
-    if (!isInsideWorkspace(repoRoot, rawPath)) {
-      return {
-        outcome: "require_confirmation",
-        reason: `Access outside workspace root (${repoRoot})`,
-        commandPreview: `${toolName}: ${rawPath}`,
-        isDestructive: true,
-      };
-    }
-
-    if (WRITE_TOOLS.has(toolName) && mode === "ask") {
-      return {
-        outcome: "require_confirmation",
-        reason: `File modification (${toolName}) in ask mode`,
-        commandPreview: `${toolName}: ${rawPath}`,
-      };
-    }
-
-    return { outcome: "allow" };
-  }
-
-  if (toolName === "runCommand") {
-    const command = typeof args.command === "string" ? args.command : "";
-    return checkShellCommand(command, mode);
-  }
-
-  if (toolName === "gitTool") {
-    return checkGitTool(args, mode);
-  }
-
-  return { outcome: "allow" };
 }

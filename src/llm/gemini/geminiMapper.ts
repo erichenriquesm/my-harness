@@ -1,18 +1,9 @@
 import { ThinkingLevel, type Content, type FunctionDeclaration, type Part, type ThinkingConfig } from "@google/genai";
-import {
-  ContextLengthExceededError,
-  HarnessError,
-  LlmQuotaExceededError,
-  LlmTransientError,
-} from "../../core/errors.ts";
 import type { LlmFinishReason, Message, ReasoningEffort, ToolDefinition } from "../../core/types.ts";
+import { GEMINI_PROTOCOL } from "../protocolConstants.ts";
+import type { MappedGeminiMessages, MappedGeminiRequest } from "../types/mappers.ts";
 
-export interface MappedGeminiRequest {
-  readonly systemInstruction?: string;
-  readonly contents: Content[];
-  readonly functionDeclarations: FunctionDeclaration[];
-  readonly thinkingConfig?: ThinkingConfig;
-}
+export type { MappedGeminiRequest } from "../types/mappers.ts";
 
 const GEMINI_25_BUDGETS: Record<ReasoningEffort, number> = {
   off: 0,
@@ -78,7 +69,7 @@ export function mapToolDefinitions(tools: readonly ToolDefinition[]): FunctionDe
 export function mapMessagesToGemini(
   messages: readonly Message[],
   targetModel: string,
-): { readonly systemInstruction?: string; readonly contents: Content[] } {
+): MappedGeminiMessages {
   const systemParts: string[] = [];
   const contents: Content[] = [];
   const targetFamily = getModelFamily(targetModel);
@@ -153,65 +144,7 @@ export function mapMessagesToGemini(
 }
 
 export function mapFinishReason(rawReason: unknown): LlmFinishReason {
-  if (rawReason === "MAX_TOKENS") return "MAX_TOKENS";
-  if (rawReason === "STOP") return "STOP";
+  if (rawReason === GEMINI_PROTOCOL.finishReason.tokenLimit) return "MAX_TOKENS";
+  if (rawReason === GEMINI_PROTOCOL.finishReason.complete) return "STOP";
   return "OTHER";
-}
-
-function extractCleanErrorMessage(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("{")) return trimmed;
-  try {
-    const parsed = JSON.parse(trimmed) as { error?: { message?: unknown } };
-    const inner = parsed?.error?.message;
-    if (typeof inner === "string" && inner.trim().length > 0) {
-      return extractCleanErrorMessage(inner);
-    }
-  } catch {
-    // Keep original message if not valid JSON.
-  }
-  return trimmed;
-}
-
-export function classifyGeminiError(error: unknown): Error {
-  if (error instanceof HarnessError) return error;
-
-  const rawMessage =
-    error instanceof Error
-      ? error.message
-      : typeof error === "object" && error !== null && "message" in error
-        ? String((error as { message: unknown }).message)
-        : String(error);
-  const message = extractCleanErrorMessage(rawMessage);
-  const status =
-    typeof error === "object" && error !== null && "status" in error && typeof (error as { status: unknown }).status === "number"
-      ? (error as { status: number }).status
-      : undefined;
-
-  if (status === 402) {
-    return new HarnessError("LLM_QUOTA_EXCEEDED", message);
-  }
-
-  if (status === 429 || /RESOURCE_EXHAUSTED|429|exceeded your current quota|quota/i.test(message)) {
-    return new LlmQuotaExceededError(message);
-  }
-
-  if (
-    status === 400 &&
-    /(token|context|length|exceeds the maximum|too many tokens)/i.test(message)
-  ) {
-    return new ContextLengthExceededError(message);
-  }
-
-  if (
-    (status !== undefined && status >= 500) ||
-    /(ECONNRESET|ETIMEDOUT|fetch failed|network|503|502|504)/i.test(message)
-  ) {
-    return new LlmTransientError(message, status, { cause: error });
-  }
-
-  if (error instanceof Error) {
-    return new Error(message, { cause: error });
-  }
-  return new Error(message);
 }

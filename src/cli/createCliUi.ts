@@ -1,29 +1,14 @@
-import type { HarnessConfig, Session } from "../core/types.ts";
-import type { ApprovalPrompter, UiRenderer } from "../runtime/contracts.ts";
+import type { CliUi, CliUiInput } from "./types/index.ts";
+import type { ApprovalPrompter } from "../runtime/contracts.ts";
 import { SerializedApprovalPrompter } from "../runtime/serializedApprovalPrompter.ts";
 import { TerminalApprovalPrompter } from "./terminalApprovalPrompter.ts";
 import { TerminalRenderer } from "./terminalRenderer.ts";
 import { TuiApp } from "./tui/app.ts";
 import { TuiApprovalPrompter } from "./tui/approval.ts";
 import { TuiRenderer } from "./tui/renderer.ts";
+import { TUI_DISABLED_ENV_VALUE, TUI_DISABLED_ENV_WORD } from "./terminalSequences.ts";
 
-interface CliUiInput {
-  readonly session: Session;
-  readonly config: HarnessConfig;
-  readonly gitBranch?: string;
-  readonly noTui: boolean;
-  readonly nonInteractive: boolean;
-  readonly prompt?: string;
-  readonly env: Record<string, string | undefined>;
-}
-
-export interface CliUi {
-  readonly classicRenderer: TerminalRenderer;
-  readonly tuiApp?: TuiApp;
-  readonly tuiRenderer?: TuiRenderer;
-  readonly uiRenderer: UiRenderer;
-  readonly approvalPrompter: ApprovalPrompter;
-}
+export type { CliUi, CliUiInput } from "./types/index.ts";
 
 export function createCliUi(input: CliUiInput): CliUi {
   const classicRenderer = new TerminalRenderer();
@@ -36,7 +21,7 @@ export function createCliUi(input: CliUiInput): CliUi {
 
 function isTuiEnabled(input: CliUiInput): boolean {
   return !input.prompt && !input.noTui && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY)
-    && input.env.HARNESS_TUI !== "0" && input.env.HARNESS_TUI !== "false";
+    && input.env.HARNESS_TUI !== TUI_DISABLED_ENV_VALUE && input.env.HARNESS_TUI !== TUI_DISABLED_ENV_WORD;
 }
 
 function createTuiApp(input: CliUiInput): TuiApp {

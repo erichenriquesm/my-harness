@@ -1,8 +1,9 @@
 import type { TaskPlan, ToolResult } from "../../../core/types.ts";
+import type { SubagentEnded, SubagentProgress, SubagentStarted } from "../../../runtime/contracts.ts";
 import { stripAnsi } from "../../replInput.ts";
 import { sanitizeText } from "./textLayout.ts";
 import { STYLE } from "./styles.ts";
-import type { StyledLine } from "./types.ts";
+import type { StyledLine } from "./types/index.ts";
 
 function diffStyle(line: string): string {
   if (line.startsWith("+") && !line.startsWith("+++")) return STYLE.add;
@@ -128,16 +129,19 @@ export class Transcript {
     }
   }
 
-  addSubagentStart(subagentId: string, agentName: string, role: string): void {
+  addSubagentStart(started: SubagentStarted): void {
+    const { subagentId, agentName, role } = started;
     this.flushStream();
     this.push(`◐ agent:${agentName} (${subagentId}) started · ${role}`, STYLE.accent);
   }
 
-  addSubagentProgress(subagentId: string, agentName: string, message: string): void {
+  addSubagentProgress(progress: SubagentProgress): void {
+    const { subagentId, agentName, message } = progress;
     this.push(`  agent:${agentName} (${subagentId}) ${message}`, STYLE.dim);
   }
 
-  addSubagentEnd(subagentId: string, agentName: string, status: string, durationMs: number): void {
+  addSubagentEnd(ended: SubagentEnded): void {
+    const { subagentId, agentName, status, durationMs } = ended;
     const seconds = (durationMs / 1000).toFixed(1);
     this.push(
       `${status === "completed" ? "✔" : "✘"} agent:${agentName} (${subagentId}) ${status} (${seconds}s)`,

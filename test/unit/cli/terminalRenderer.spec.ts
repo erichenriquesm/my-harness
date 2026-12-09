@@ -1,3 +1,4 @@
+import { CLEAR_CURRENT_LINE } from "../../../src/cli/terminalSequences.ts";
 import { describe, expect, it } from "bun:test";
 import { Writable } from "node:stream";
 import { formatReplWelcome } from "../../../src/cli/replRunner.ts";
@@ -33,11 +34,11 @@ describe("TerminalRenderer transient status", () => {
     renderer.finishTurn();
 
     const text = out.getOutput();
-    // Should have cleared the transient line with \r\x1b[2K before printing "Hello world!"
-    expect(text).toContain("\r\x1b[2K\n◆ Hello world!");
+    // Should have cleared the transient line with carriage return and the named ANSI line-clear sequence before printing "Hello world!"
+    expect(text).toContain(`\r${CLEAR_CURRENT_LINE}\n◆ Hello world!`);
     expect(text).not.toContain("Thinking...Hello world!");
 
-    renderer.onRetry(1, 3, 2500, "Quota exceeded. Please retry in 2.5s.");
+    renderer.onRetry({ attempt: 1, maxAttempts: 3, delayMs: 2500, reason: "Quota exceeded. Please retry in 2.5s." });
     expect(out.getOutput()).toContain("[retry 1/3] retrying in 2.5s");
     renderer.clearTransient();
 
@@ -53,7 +54,7 @@ describe("TerminalRenderer transient status", () => {
     renderer2.onToolStart("runCommand", { command: "bun test" });
     expect(out2.getOutput()).toContain("Running runCommand...");
     renderer2.onToolResult({ toolCallId: "1", toolName: "runCommand", ok: true, output: "ok" });
-    expect(out2.getOutput()).toContain("\r\x1b[2K  └─ ✔ SUCCESS runCommand");
+    expect(out2.getOutput()).toContain(`\r${CLEAR_CURRENT_LINE}  └─ ✔ SUCCESS runCommand`);
   });
 
   it("does not emit transient spinner noise when stdout is not a TTY", () => {
@@ -74,8 +75,8 @@ describe("TerminalRenderer transient status", () => {
   });
 
   it("formats Claude Code-style REPL welcome banner with session and context window", () => {
-    const banner = formatReplWelcome(
-      {
+    const banner = formatReplWelcome({
+      session: {
         id: "ses_1",
         repoRoot: "/tmp/my-repo",
         model: "gemini-3.5-flash-lite",
@@ -85,10 +86,10 @@ describe("TerminalRenderer transient status", () => {
         tokenUsage: { promptTokens: 2500, completionTokens: 500, totalTokens: 3000, lastPromptTokens: 2500 },
         updatedAt: "2026-12-05T21:00:00Z",
       },
-      1_000_000,
-      "main",
-      false,
-    );
+      contextWindowTokens: 1_000_000,
+      gitBranch: "main",
+      useColor: false,
+    });
 
     expect(banner).toContain("my-harness");
     expect(banner).toContain("ses_1");
@@ -96,8 +97,8 @@ describe("TerminalRenderer transient status", () => {
     expect(banner).toContain("2,500 / 1,000,000 tokens (0.3%)");
     expect(banner).toContain("/tmp/my-repo (main)");
 
-    const freshBanner = formatReplWelcome(
-      {
+    const freshBanner = formatReplWelcome({
+      session: {
         id: "ses_2",
         repoRoot: "/tmp/my-repo",
         model: "gemini-3.5-flash-lite",
@@ -107,16 +108,16 @@ describe("TerminalRenderer transient status", () => {
         tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, lastPromptTokens: 0 },
         updatedAt: "2026-12-05T21:00:00Z",
       },
-      1_000_000,
-      "main",
-      false,
-      {
+      contextWindowTokens: 1_000_000,
+      gitBranch: "main",
+      useColor: false,
+      projectInstructions: {
         agentsMd: "Follow strict TypeScript.",
         rules: [{ name: "r.md", content: "No else." }],
         skills: [{ name: "s", description: "Skill", path: ".agents/skills/s/SKILL.md" }],
       },
-      4000,
-    );
+      toolDefinitionsChars: 4000,
+    });
     expect(freshBanner).toContain("Context:   ~");
     expect(freshBanner).toContain("Loaded:    AGENTS.md · 1 rule(s) · 1 skill(s)");
   });

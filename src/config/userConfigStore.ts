@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parseUserConfig } from "./configParsing.ts";
-import type { RawUserConfig, UserConfigUpdates } from "./configTypes.ts";
+import type { RawUserConfig, UserConfigUpdates } from "./types/config.ts";
 
 export async function readUserConfig(harnessHomeDir?: string): Promise<RawUserConfig> {
   const filePath = configFilePath(harnessHomeDir);

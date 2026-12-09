@@ -1,12 +1,7 @@
 import readlinePromises from "node:readline/promises";
 import type { PermissionMode, ReasoningEffort } from "../core/types.ts";
 import { readUserConfig, saveUserConfig } from "../config/loadConfig.ts";
-import type { ParsedArgs } from "./arguments.ts";
-
-type ConfigCommandArgs = Pick<
-  ParsedArgs,
-  "providerOverride" | "modelOverride" | "apiKeyOverride" | "reasoningOverride" | "permissionModeOverride"
->;
+import type { ConfigCommandArgs } from "./types/index.ts";
 
 export async function runConfigCommand(
   args: ConfigCommandArgs,

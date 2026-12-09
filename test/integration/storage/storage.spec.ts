@@ -181,7 +181,7 @@ describe("TI-03 / TI-04: loadConfig, JsonSessionStore, and JsonlAuditLogger", ()
     const home = await makeTempDir();
     const repoRoot = "/tmp/fake-repo";
     const secret = "AIzaTestSuperSecretKey987654321";
-    const logger = new JsonlAuditLogger(home, repoRoot, [secret]);
+    const logger = new JsonlAuditLogger({ harnessHomeDir: home, repoRoot, secretsToRedact: [secret] });
 
     await logger.log({
       timestamp: "2026-12-05T20:10:00.000Z",

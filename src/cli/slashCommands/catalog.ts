@@ -1,4 +1,5 @@
 import type { PermissionMode, ReasoningEffort } from "../../core/types.ts";
+import type { SlashCommandInfo } from "./types/index.ts";
 
 export const REASONING_LEVELS: readonly ReasoningEffort[] = ["off", "low", "medium", "high", "auto"];
 export const VALID_REASONING = new Set<ReasoningEffort>(REASONING_LEVELS);
@@ -34,12 +35,6 @@ export const MODEL_CHOICES_BY_PROVIDER = new Map<string, readonly string[]>([
   ["openai", OPENAI_MODEL_CHOICES],
   ["gpt", OPENAI_MODEL_CHOICES],
 ]);
-
-export interface SlashCommandInfo {
-  readonly name: string;
-  readonly usage: string;
-  readonly description: string;
-}
 
 export const SLASH_COMMANDS: readonly SlashCommandInfo[] = [
   { name: "/help", usage: "/help", description: "Show available commands" },

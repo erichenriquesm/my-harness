@@ -1,20 +1,11 @@
-export interface VisualCursorLayout {
-  readonly cursorRow: number;
-  readonly cursorCol: number;
-  readonly endRow: number;
-}
+import type { VisualCursorLayout, VisualLayoutInput } from "./types/index.ts";
 
 /**
  * Computes 0-based visual row/column for the cursor and the last row of the input block,
  * accounting for line wrapping at `columns`.
  */
-export function computeVisualLayout(
-  buffer: string,
-  cursor: number,
-  promptWidth: number,
-  continuationWidth: number,
-  columns: number,
-): VisualCursorLayout {
+export function computeVisualLayout(input: VisualLayoutInput): VisualCursorLayout {
+  const { buffer, cursor, promptWidth, continuationWidth, columns } = input;
   const safeCols = Math.max(10, columns);
   const lines = buffer.split("\n");
   let offset = 0;

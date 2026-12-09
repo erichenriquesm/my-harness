@@ -1,4 +1,5 @@
 import type { LlmFinishReason, LlmTurnInput, Message, ReasoningEffort } from "../../core/types.ts";
+import { OPENAI_PROTOCOL } from "../protocolConstants.ts";
 
 function mapReasoningEffort(input: LlmTurnInput): Exclude<ReasoningEffort, "off" | "auto"> | "none" | undefined {
   const { model, reasoningEffort, tools } = input;
@@ -33,7 +34,7 @@ function mapMessagesToOpenAI(messages: readonly Message[]): Record<string, unkno
 
     const toolCalls = msg.toolCalls?.map((call) => ({
       id: call.id,
-      type: "function",
+      type: OPENAI_PROTOCOL.functionToolType,
       function: {
         name: call.name,
         arguments: JSON.stringify(call.args),
@@ -51,9 +52,9 @@ function mapMessagesToOpenAI(messages: readonly Message[]): Record<string, unkno
 }
 
 export function mapFinishReason(raw: unknown): LlmFinishReason {
-  if (raw === "length") return "MAX_TOKENS";
-  if (raw === "tool_calls") return "TOOL_CALLS";
-  if (raw === "stop") return "STOP";
+  if (raw === OPENAI_PROTOCOL.finishReason.tokenLimit) return "MAX_TOKENS";
+  if (raw === OPENAI_PROTOCOL.finishReason.toolCalls) return "TOOL_CALLS";
+  if (raw === OPENAI_PROTOCOL.finishReason.complete) return "STOP";
   return "OTHER";
 }
 
@@ -68,7 +69,7 @@ export function mapOpenAIRequest(input: LlmTurnInput): Record<string, unknown> {
     ...(input.tools.length > 0
       ? {
           tools: input.tools.map((t) => ({
-            type: "function",
+            type: OPENAI_PROTOCOL.functionToolType,
             function: {
               name: t.name,
               description: t.description,

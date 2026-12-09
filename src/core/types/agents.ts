@@ -10,7 +10,14 @@ export interface AgentDefinition {
   readonly reasoningEffort?: ReasoningEffort;
 }
 
-export type SubagentStatus = "running" | "completed" | "failed" | "aborted";
+export const SUBAGENT_STATUS = {
+  RUNNING: "running",
+  COMPLETED: "completed",
+  FAILED: "failed",
+  ABORTED: "aborted",
+} as const;
+
+export type SubagentStatus = typeof SUBAGENT_STATUS[keyof typeof SUBAGENT_STATUS];
 
 export interface SubagentRun {
   readonly id: string;

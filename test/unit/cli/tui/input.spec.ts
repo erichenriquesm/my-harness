@@ -1,3 +1,5 @@
+import { CONTROL_DELETE, CONTROL_INTERRUPT } from "../../../../src/cli/terminalSequences.ts";
+import { KEY_LEFT_ARROW, KEY_SHIFT_ENTER_CSI_U, KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_PAGE_UP, KEY_PAGE_DOWN } from "../../../../src/cli/terminalSequences.ts";
 import { describe, expect, it } from "bun:test";
 import { InputEditor } from "../../../../src/cli/tui/input.ts";
 import { parseKeyTokens } from "../../../../src/cli/replInput.ts";
@@ -17,10 +19,10 @@ describe("TUI input editor", () => {
     feed(editor, "abc");
     expect(editor.buffer).toBe("abc");
 
-    feed(editor, "\x7f");
+    feed(editor, CONTROL_DELETE);
     expect(editor.buffer).toBe("ab");
 
-    feed(editor, "\x1b[D");
+    feed(editor, KEY_LEFT_ARROW);
     feed(editor, "X");
     expect(editor.buffer).toBe("aXb");
     expect(editor.cursor).toBe(2);
@@ -31,7 +33,7 @@ describe("TUI input editor", () => {
   it("supports Shift+Enter and a trailing backslash as newline", () => {
     const editor = new InputEditor();
     feed(editor, "line1");
-    feed(editor, "\x1b[13;2u");
+    feed(editor, KEY_SHIFT_ENTER_CSI_U);
     feed(editor, "line2\\");
     feed(editor, "\r");
     feed(editor, "line3");
@@ -41,11 +43,11 @@ describe("TUI input editor", () => {
 
   it("navigates history and completes slash commands with Tab", () => {
     const editor = new InputEditor(["first", "second"]);
-    feed(editor, "\x1b[A");
+    feed(editor, KEY_UP_ARROW);
     expect(editor.buffer).toBe("second");
-    feed(editor, "\x1b[A");
+    feed(editor, KEY_UP_ARROW);
     expect(editor.buffer).toBe("first");
-    feed(editor, "\x1b[B");
+    feed(editor, KEY_DOWN_ARROW);
     expect(editor.buffer).toBe("second");
 
     const completion = new InputEditor();
@@ -57,18 +59,18 @@ describe("TUI input editor", () => {
   it("clears with Ctrl+C once and cancels on an already empty buffer", () => {
     const editor = new InputEditor();
     feed(editor, "abc");
-    expect(feed(editor, "\x03")).toBe("none");
+    expect(feed(editor, CONTROL_INTERRUPT)).toBe("none");
     expect(editor.buffer).toBe("");
-    expect(feed(editor, "\x03")).toBe("cancel");
+    expect(feed(editor, CONTROL_INTERRUPT)).toBe("cancel");
   });
 
   it("parses page up/down and leaves scrolling to the caller", () => {
-    expect(parseKeyTokens("\x1b[5~")).toEqual([{ type: "pageUp" }]);
-    expect(parseKeyTokens("\x1b[6~")).toEqual([{ type: "pageDown" }]);
+    expect(parseKeyTokens(KEY_PAGE_UP)).toEqual([{ type: "pageUp" }]);
+    expect(parseKeyTokens(KEY_PAGE_DOWN)).toEqual([{ type: "pageDown" }]);
 
     const editor = new InputEditor();
     feed(editor, "abc");
-    expect(feed(editor, "\x1b[5~")).toBe("none");
+    expect(feed(editor, KEY_PAGE_UP)).toBe("none");
     expect(editor.buffer).toBe("abc");
   });
 });

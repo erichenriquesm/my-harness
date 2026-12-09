@@ -67,3 +67,10 @@ export interface InputLayout {
   readonly cursorRow: number;
   readonly cursorCol: number;
 }
+
+export interface InputLayoutRequest {
+  readonly buffer: string;
+  readonly cursor: number;
+  readonly prompt: string;
+  readonly columns: number;
+}

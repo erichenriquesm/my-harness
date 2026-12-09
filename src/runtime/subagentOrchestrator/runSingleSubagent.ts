@@ -1,31 +1,38 @@
-import type { Session, SubagentRun, SubagentTaskInput, SubagentTaskOutput } from "../../core/types.ts";
+import { AUDIT_EVENT_TYPE, SUBAGENT_STATUS } from "../../core/types.ts";
+import type { Session, SubagentRun, SubagentTaskOutput } from "../../core/types.ts";
 import { ScopedToolRegistry } from "../../tools/scopedToolRegistry.ts";
 import { runAgentTurn } from "../runAgentTurn.ts";
+import type { RunAgentTurnDeps, RunAgentTurnInput } from "../runAgentTurn.ts";
 import { createSubagentUiBridge } from "./uiBridge.ts";
 import { resolveTaskConfig } from "./taskResolver.ts";
 import {
   DEFAULT_SUBAGENT_MAX_ITERATIONS,
+  type CompletedSubagentResultInput,
+  type CreateSubagentTurnDependenciesInput,
+  type ExecuteSubagentInput,
+  type FailedSubagentResultInput,
+  type RunSingleSubagentInput,
+  type RunSubagentTurnInput,
+  type SubagentEndNotification,
   type SubagentOrchestratorDeps,
-} from "./types.ts";
+  type SubagentStartNotification,
+} from "./types/index.ts";
 
 export async function runSingleSubagent(
-  task: SubagentTaskInput,
-  parentSession: Session,
-  nextDepth: number,
-  maxDepth: number,
+  input: RunSingleSubagentInput,
   deps: SubagentOrchestratorDeps,
-  signal?: AbortSignal,
 ): Promise<{ readonly run: SubagentRun; readonly output: SubagentTaskOutput }> {
-  const resolved = resolveTaskConfig(task, parentSession, nextDepth, deps);
+  const { task, parentSession, nextDepth, maxDepth, signal } = input;
+  const resolved = resolveTaskConfig({ task, parentSession, nextDepth }, deps);
   if (resolved.error) return failedOutput(resolved.run, resolved.error);
 
   const initialRun = resolved.run;
   const startedAt = deps.clock.now().getTime();
-  await notifyStart(initialRun, parentSession, deps);
-  const result = await executeSubagent(task, parentSession, initialRun, nextDepth, maxDepth, deps, signal);
+  await notifyStart({ run: initialRun, session: parentSession }, deps);
+  const result = await executeSubagent({ ...input, initialRun }, deps);
   const completed = result.run;
   const durationMs = Math.max(0, deps.clock.now().getTime() - startedAt);
-  await notifyEnd(completed, durationMs, parentSession, deps);
+  await notifyEnd({ run: completed, durationMs, session: parentSession }, deps);
   return result;
 }
 
@@ -35,7 +42,7 @@ function failedOutput(run: SubagentRun, error: string) {
     output: {
       subagentId: run.id,
       agentName: run.agentName,
-      status: "failed" as const,
+      status: SUBAGENT_STATUS.FAILED,
       summary: "",
       error,
       tokenUsage: run.tokenUsage,
@@ -43,12 +50,13 @@ function failedOutput(run: SubagentRun, error: string) {
   };
 }
 
-async function notifyStart(run: SubagentRun, session: Session, deps: SubagentOrchestratorDeps): Promise<void> {
-  deps.uiRenderer.onSubagentStart?.(run.id, run.agentName, run.role);
+async function notifyStart(input: SubagentStartNotification, deps: SubagentOrchestratorDeps): Promise<void> {
+  const { run, session } = input;
+  deps.uiRenderer.onSubagentStart?.({ subagentId: run.id, agentName: run.agentName, role: run.role });
   await deps.auditLogger.log({
     timestamp: deps.clock.now().toISOString(),
     sessionId: session.id,
-    eventType: "subagent_start",
+    eventType: AUDIT_EVENT_TYPE.SUBAGENT_START,
     summary: `${run.agentName}: ${run.role}`,
     ok: true,
     agentId: run.id,
@@ -57,19 +65,20 @@ async function notifyStart(run: SubagentRun, session: Session, deps: SubagentOrc
   });
 }
 
-async function notifyEnd(
-  run: SubagentRun,
-  durationMs: number,
-  session: Session,
-  deps: SubagentOrchestratorDeps,
-): Promise<void> {
-  deps.uiRenderer.onSubagentEnd?.(run.id, run.agentName, run.status, durationMs);
+async function notifyEnd(input: SubagentEndNotification, deps: SubagentOrchestratorDeps): Promise<void> {
+  const { run, durationMs, session } = input;
+  deps.uiRenderer.onSubagentEnd?.({
+    subagentId: run.id,
+    agentName: run.agentName,
+    status: run.status,
+    durationMs,
+  });
   await deps.auditLogger.log({
     timestamp: deps.clock.now().toISOString(),
     sessionId: session.id,
-    eventType: "subagent_end",
+    eventType: AUDIT_EVENT_TYPE.SUBAGENT_END,
     summary: `${run.agentName} ${run.status}`,
-    ok: run.status === "completed",
+    ok: run.status === SUBAGENT_STATUS.COMPLETED,
     durationMs,
     agentId: run.id,
     agentName: run.agentName,
@@ -78,45 +87,52 @@ async function notifyEnd(
 }
 
 async function executeSubagent(
-  task: SubagentTaskInput,
-  parentSession: Session,
-  initialRun: SubagentRun,
-  nextDepth: number,
-  maxDepth: number,
+  input: ExecuteSubagentInput,
   deps: SubagentOrchestratorDeps,
-  signal?: AbortSignal,
 ): Promise<{ readonly run: SubagentRun; readonly output: SubagentTaskOutput }> {
+  const { parentSession, initialRun, nextDepth, maxDepth } = input;
   const session = createSubagentSession(parentSession, initialRun);
   const registry = new ScopedToolRegistry(deps.baseToolRegistry, {
     allowedTools: initialRun.allowedTools,
     depth: nextDepth,
     maxDepth,
   });
+  const turnDependencies = createTurnDependencies({ run: initialRun, toolRegistry: registry, deps });
+  return runSubagentTurn({ ...input, initialRun, session }, turnDependencies, deps);
+}
+
+async function runSubagentTurn(
+  input: RunSubagentTurnInput,
+  turnDependencies: RunAgentTurnDeps,
+  deps: SubagentOrchestratorDeps,
+): Promise<{ readonly run: SubagentRun; readonly output: SubagentTaskOutput }> {
+  const { task, initialRun, session, nextDepth, maxDepth, signal } = input;
   try {
-    const turn = await runAgentTurn(
-      {
-        session,
-        userPrompt: task.prompt,
-        contextWindowTokens: deps.contextWindowTokens,
-        maxIterations: deps.subagentMaxIterations ?? DEFAULT_SUBAGENT_MAX_ITERATIONS,
-        gitBranch: deps.gitBranch,
-        projectInstructions: deps.projectInstructions,
-        depth: nextDepth,
-        maxDepth,
-        systemPromptOverride: initialRun.systemPrompt,
-        agentId: initialRun.id,
-        agentName: initialRun.agentName,
-        agentLabel: `agent:${initialRun.agentName} (${initialRun.id})`,
-        parentAgentId: "main",
-        disableSessionPersistence: true,
-      },
-      createTurnDependencies(initialRun, registry, deps),
-      signal,
-    );
-    return completedResult(initialRun, turn, deps);
+    const turn = await runAgentTurn(createTurnInput(input, deps), turnDependencies, signal);
+    return completedResult({ initialRun, turn }, deps);
   } catch (error) {
-    return errorResult(initialRun, error, signal, deps);
+    return errorResult({ initialRun, error, signal }, deps);
   }
+}
+
+function createTurnInput(input: RunSubagentTurnInput, deps: SubagentOrchestratorDeps): RunAgentTurnInput {
+  const { task, initialRun, session, nextDepth, maxDepth } = input;
+  return {
+    session,
+    userPrompt: task.prompt,
+    contextWindowTokens: deps.contextWindowTokens,
+    maxIterations: deps.subagentMaxIterations ?? DEFAULT_SUBAGENT_MAX_ITERATIONS,
+    gitBranch: deps.gitBranch,
+    projectInstructions: deps.projectInstructions,
+    depth: nextDepth,
+    maxDepth,
+    systemPromptOverride: initialRun.systemPrompt,
+    agentId: initialRun.id,
+    agentName: initialRun.agentName,
+    agentLabel: `agent:${initialRun.agentName} (${initialRun.id})`,
+    parentAgentId: "main",
+    disableSessionPersistence: true,
+  };
 }
 
 function createSubagentSession(parent: Session, run: SubagentRun): Session {
@@ -133,29 +149,27 @@ function createSubagentSession(parent: Session, run: SubagentRun): Session {
   };
 }
 
-function createTurnDependencies(
-  run: SubagentRun,
-  toolRegistry: ScopedToolRegistry,
-  deps: SubagentOrchestratorDeps,
-) {
+function createTurnDependencies(input: CreateSubagentTurnDependenciesInput) {
+  const { run, toolRegistry, deps } = input;
   return {
     llmProvider: deps.llmProvider,
     toolRegistry,
     approvalPrompter: deps.approvalPrompter,
     sessionStore: deps.sessionStore,
     auditLogger: deps.auditLogger,
-    uiRenderer: createSubagentUiBridge(run.id, run.agentName, deps.uiRenderer),
+    uiRenderer: createSubagentUiBridge({
+      subagentId: run.id,
+      agentName: run.agentName,
+      parentRenderer: deps.uiRenderer,
+    }),
     clock: deps.clock,
     idGenerator: deps.idGenerator,
   };
 }
 
-function completedResult(
-  initialRun: SubagentRun,
-  turn: Awaited<ReturnType<typeof runAgentTurn>>,
-  deps: SubagentOrchestratorDeps,
-) {
-  const status: SubagentRun["status"] = turn.aborted ? "aborted" : "completed";
+function completedResult(input: CompletedSubagentResultInput, deps: SubagentOrchestratorDeps) {
+  const { initialRun, turn } = input;
+  const status: SubagentRun["status"] = turn.aborted ? SUBAGENT_STATUS.ABORTED : SUBAGENT_STATUS.COMPLETED;
   const run: SubagentRun = {
     ...initialRun,
     status,
@@ -176,14 +190,10 @@ function completedResult(
   };
 }
 
-function errorResult(
-  initialRun: SubagentRun,
-  error: unknown,
-  signal: AbortSignal | undefined,
-  deps: SubagentOrchestratorDeps,
-) {
+function errorResult(input: FailedSubagentResultInput, deps: SubagentOrchestratorDeps) {
+  const { initialRun, error, signal } = input;
   const message = error instanceof Error ? error.message : String(error);
-  const status: SubagentRun["status"] = signal?.aborted ? "aborted" : "failed";
+  const status: SubagentRun["status"] = signal?.aborted ? SUBAGENT_STATUS.ABORTED : SUBAGENT_STATUS.FAILED;
   const run: SubagentRun = {
     ...initialRun,
     status,

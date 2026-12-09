@@ -1,9 +1,6 @@
 import { STYLE } from "./styles.ts";
-import type { InputLayout } from "./types.ts";
-
-const ANSI_GLOBAL = /\x1b\[[0-9;]*m/g;
-const ESCAPE_SEQUENCES = /\x1b\[[0-9;?]*[a-zA-Z]/g;
-const CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f]/g;
+import { ANSI_CONTROL_SEQUENCE, ANSI_RESET, ANSI_STYLE_AT_START, ESC, TERMINAL_CONTROL_CHARACTERS, styleText } from "../../terminalSequences.ts";
+import type { InputLayout, InputLayoutRequest } from "./types/index.ts";
 
 function displayChars(text: string): string[] {
   return Array.from(text);
@@ -14,18 +11,18 @@ function displayChars(text: string): string[] {
  * (model output, tool diffs, pasted input) before it reaches the screen.
  */
 export function sanitizeText(text: string): string {
-  return text.replace(ESCAPE_SEQUENCES, "").replace(CONTROL_CHARS, "");
+  return text.replace(ANSI_CONTROL_SEQUENCE, "").replace(TERMINAL_CONTROL_CHARACTERS, "");
 }
 
 /** Visible width of a string, ignoring SGR sequences. */
 export function visibleWidth(text: string): number {
-  return displayChars(text.replace(ANSI_GLOBAL, "")).length;
+  return displayChars(text.replace(ANSI_CONTROL_SEQUENCE, "")).length;
 }
 
 /** Paint a line with an SGR code when color is enabled. */
 export function paint(style: string | undefined, text: string, useColor: boolean): string {
   if (!useColor || !style || text.length === 0) return text;
-  return `\x1b[${style}m${text}\x1b[0m`;
+  return styleText(style, text);
 }
 
 /** Truncate an ANSI-colored string to a visible width, appending an ellipsis. */
@@ -38,8 +35,8 @@ export function truncateAnsi(text: string, width: number): string {
   let visible = 0;
   let i = 0;
   while (i < text.length && visible < max - 1) {
-    if (text[i] === "\x1b") {
-      const match = /^\x1b\[[0-9;]*m/.exec(text.slice(i));
+    if (text[i] === ESC) {
+      const match = ANSI_STYLE_AT_START.exec(text.slice(i));
       if (match) {
         out += match[0];
         i += match[0].length;
@@ -53,7 +50,7 @@ export function truncateAnsi(text: string, width: number): string {
     i += ch.length;
     visible += 1;
   }
-  return `${out}…\x1b[0m`;
+  return `${out}…${ANSI_RESET}`;
 }
 
 /** Clip plain (non-ANSI) text to a width, appending an ellipsis. */
@@ -101,7 +98,9 @@ export function wrapPlain(text: string, width: number): string[] {
  * terminal behavior: the prompt only prefixes the first visual row, while
  * continuation logical lines are indented to keep text aligned.
  */
-export function layoutInput(buffer: string, cursor: number, prompt: string, cols: number): InputLayout {
+export function layoutInput(request: InputLayoutRequest): InputLayout {
+  const { buffer, cursor, prompt } = request;
+  const cols = request.columns;
   const width = Math.max(10, Math.floor(cols));
   const promptWidth = displayChars(prompt).length;
   const lines = buffer.split("\n");

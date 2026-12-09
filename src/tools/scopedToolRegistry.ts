@@ -1,13 +1,8 @@
 import type { ToolDefinition } from "../core/types.ts";
 import type { ToolExecutor, ToolRegistry } from "../runtime/contracts.ts";
+import type { ScopedToolRegistryOptions } from "./types/index.ts";
 
 const ORCHESTRATION_TOOLS = new Set(["defineAgent", "invokeAgent", "orchestrateAgents"]);
-
-export interface ScopedToolRegistryOptions {
-  readonly allowedTools?: readonly string[];
-  readonly depth: number;
-  readonly maxDepth: number;
-}
 
 export class ScopedToolRegistry implements ToolRegistry {
   private readonly baseRegistry: ToolRegistry;

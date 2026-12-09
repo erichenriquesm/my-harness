@@ -1,27 +1,30 @@
-import type { Message, Session, TaskPlan, ToolCall } from "../../core/types.ts";
-import type { AgentTurnState, RunAgentTurnDeps, RunAgentTurnInput } from "./types.ts";
+import type { Message, Session, TaskPlan } from "../../core/types.ts";
+import type {
+  CreateRuntimeMetaInput,
+  CreateToolMessageInput,
+  ExecuteRequestedToolsInput,
+  RunAgentTurnDeps,
+  RunAgentTurnInput,
+  ToolCallRuntimeMeta,
+  UpdatePlanInput,
+} from "./types/index.ts";
 import { refreshSystemMessage } from "./createTurnState.ts";
 import { executeToolCall } from "./executeToolCall.ts";
 
-export async function executeRequestedTools(
-  calls: readonly ToolCall[],
-  state: AgentTurnState,
-  input: RunAgentTurnInput,
-  deps: RunAgentTurnDeps,
-  signal?: AbortSignal,
-): Promise<boolean> {
+export async function executeRequestedTools(request: ExecuteRequestedToolsInput): Promise<boolean> {
+  const { calls, state, input, deps, signal } = request;
   const toolMessages: Message[] = [];
   for (const call of calls) {
     if (signal?.aborted) return true;
-    const result = await executeToolCall(
+    const result = await executeToolCall({
       call,
-      state.session,
+      session: state.session,
       deps,
-      createRuntimeMeta(state, input, signal),
-      (plan) => updatePlan(state, plan, input, deps),
+      meta: createRuntimeMeta({ state, input, signal }),
+      onPlanUpdated: (plan) => updatePlan({ state, plan, input }, deps),
       signal,
-    );
-    toolMessages.push(createToolMessage(result.output, result, deps));
+    });
+    toolMessages.push(createToolMessage({ content: result.output, toolResult: result }, deps));
   }
 
   state.session = {
@@ -32,53 +35,51 @@ export async function executeRequestedTools(
   return false;
 }
 
-function createRuntimeMeta(
-  state: AgentTurnState,
-  input: RunAgentTurnInput,
-  signal?: AbortSignal,
-) {
+function createRuntimeMeta(input: CreateRuntimeMetaInput) {
+  const { state, input: turnInput, signal } = input;
   return {
-    depth: input.depth ?? 0,
-    maxDepth: input.maxDepth ?? 1,
-    maxConcurrency: input.maxConcurrency ?? 3,
-    agentId: input.agentId,
-    agentName: input.agentName,
-    agentLabel: input.agentLabel,
-    parentAgentId: input.parentAgentId,
+    depth: turnInput.depth ?? 0,
+    maxDepth: turnInput.maxDepth ?? 1,
+    maxConcurrency: turnInput.maxConcurrency ?? 3,
+    agentId: turnInput.agentId,
+    agentName: turnInput.agentName,
+    agentLabel: turnInput.agentLabel,
+    parentAgentId: turnInput.parentAgentId,
     getSession: () => state.session,
     updateSession: (updater: (session: Session) => Session) => {
       state.session = updater(state.session);
     },
-    runSubagents: input.runSubagents
-      ? (tasks: Parameters<NonNullable<typeof input.runSubagents>>[0]) =>
-          input.runSubagents!(
-            tasks,
-            () => state.session,
-            (updater) => {
-              state.session = updater(state.session);
-            },
-            signal,
-          )
-      : undefined,
+    runSubagents: createSubagentRunner(input),
     sessionApprovedTools: state.sessionApprovedTools,
   };
 }
 
-function updatePlan(
-  state: AgentTurnState,
-  plan: TaskPlan,
-  input: RunAgentTurnInput,
-  deps: RunAgentTurnDeps,
-): void {
+function createSubagentRunner(input: CreateRuntimeMetaInput): ToolCallRuntimeMeta["runSubagents"] {
+  const { state, input: turnInput, signal } = input;
+  if (!turnInput.runSubagents) return undefined;
+  return (tasks) =>
+    turnInput.runSubagents!({
+      tasks,
+      getSession: () => state.session,
+      updateSession: (updater) => {
+        state.session = updater(state.session);
+      },
+      signal,
+    });
+}
+
+function updatePlan(input: UpdatePlanInput, deps: RunAgentTurnDeps): void {
+  const { state, plan, input: turnInput } = input;
   const session = { ...state.session, plan };
   state.session = {
     ...session,
-    messages: refreshSystemMessage(state.session.messages, session, input, deps),
+    messages: refreshSystemMessage({ messages: state.session.messages, session, input: turnInput }, deps),
   };
   deps.uiRenderer.onPlanUpdated?.(plan);
 }
 
-function createToolMessage(content: string, toolResult: Message["toolResult"], deps: RunAgentTurnDeps): Message {
+function createToolMessage(input: CreateToolMessageInput, deps: RunAgentTurnDeps): Message {
+  const { content, toolResult } = input;
   return {
     id: deps.idGenerator.next(),
     role: "tool",

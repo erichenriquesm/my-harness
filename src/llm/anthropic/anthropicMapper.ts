@@ -1,4 +1,6 @@
 import type { LlmFinishReason, LlmTurnInput, Message, ReasoningEffort } from "../../core/types.ts";
+import { ANTHROPIC_PROTOCOL } from "../protocolConstants.ts";
+import type { MappedAnthropicMessages } from "../types/mappers.ts";
 
 const THINKING_BUDGETS: Record<Exclude<ReasoningEffort, "off" | "auto">, number> = {
   low: 1024,
@@ -6,10 +8,7 @@ const THINKING_BUDGETS: Record<Exclude<ReasoningEffort, "off" | "auto">, number>
   high: 16384,
 };
 
-function mapMessagesToAnthropic(messages: readonly Message[]): {
-  readonly system?: string;
-  readonly messages: Record<string, unknown>[];
-} {
+function mapMessagesToAnthropic(messages: readonly Message[]): MappedAnthropicMessages {
   const systemParts: string[] = [];
   const mapped: Record<string, unknown>[] = [];
 
@@ -20,7 +19,7 @@ function mapMessagesToAnthropic(messages: readonly Message[]): {
     }
 
     if (msg.role === "user") {
-      mapped.push({ role: "user", content: [{ type: "text", text: msg.content }] });
+      mapped.push({ role: "user", content: [{ type: ANTHROPIC_PROTOCOL.contentBlockType.text, text: msg.content }] });
       continue;
     }
 
@@ -30,7 +29,7 @@ function mapMessagesToAnthropic(messages: readonly Message[]): {
         role: "user",
         content: [
           {
-            type: "tool_result",
+            type: ANTHROPIC_PROTOCOL.contentBlockType.toolResult,
             tool_use_id: msg.toolResult.toolCallId,
             content: msg.toolResult.output,
             is_error: !msg.toolResult.ok,
@@ -48,12 +47,12 @@ function mapMessagesToAnthropic(messages: readonly Message[]): {
 
     const blocks: Record<string, unknown>[] = [];
     if (msg.content.length > 0) {
-      blocks.push({ type: "text", text: msg.content });
+      blocks.push({ type: ANTHROPIC_PROTOCOL.contentBlockType.text, text: msg.content });
     }
     if (msg.toolCalls) {
       for (const call of msg.toolCalls) {
         blocks.push({
-          type: "tool_use",
+          type: ANTHROPIC_PROTOCOL.contentBlockType.toolUse,
           id: call.id,
           name: call.name,
           input: call.args,
@@ -72,9 +71,9 @@ function mapMessagesToAnthropic(messages: readonly Message[]): {
 }
 
 export function mapStopReason(reason: unknown): LlmFinishReason {
-  if (reason === "max_tokens") return "MAX_TOKENS";
-  if (reason === "tool_use") return "TOOL_CALLS";
-  if (reason === "end_turn") return "STOP";
+  if (reason === ANTHROPIC_PROTOCOL.stopReason.tokenLimit) return "MAX_TOKENS";
+  if (reason === ANTHROPIC_PROTOCOL.stopReason.toolUse) return "TOOL_CALLS";
+  if (reason === ANTHROPIC_PROTOCOL.stopReason.complete) return "STOP";
   return "OTHER";
 }
 

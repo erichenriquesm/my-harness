@@ -1,17 +1,5 @@
-export interface ParsedArgs {
-  readonly subcommand?: "config";
-  readonly continueLatest: boolean;
-  readonly resumeSessionId?: string;
-  readonly providerOverride?: string;
-  readonly modelOverride?: string;
-  readonly apiKeyOverride?: string;
-  readonly reasoningOverride?: string;
-  readonly permissionModeOverride?: string;
-  readonly nonInteractive: boolean;
-  readonly noTui: boolean;
-  readonly help: boolean;
-  readonly prompt?: string;
-}
+import type { ParsedArgs } from "./types/arguments.ts";
+export type { ParsedArgs } from "./types/arguments.ts";
 
 export function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let subcommand: "config" | undefined;

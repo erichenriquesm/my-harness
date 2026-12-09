@@ -1,8 +1,7 @@
 import { parseKeyTokens } from "./keySequenceParser.ts";
-import type { KeyToken } from "./keyToken.ts";
+import type { KeyToken } from "./types/index.ts";
+import { ANSI_COMPLETE_SS3_SEQUENCE, ANSI_INCOMPLETE_CSI_SEQUENCE, BRACKETED_PASTE_END, BRACKETED_PASTE_START, ESC } from "../terminalSequences.ts";
 
-const PASTE_START = "\x1b[200~";
-const PASTE_END = "\x1b[201~";
 const LARGE_CHUNK = 64;
 
 function normalizePaste(text: string): string {
@@ -14,11 +13,11 @@ function normalizePaste(text: string): string {
  * carried into the next read instead of being parsed as literal text.
  */
 function incompleteEscapeLength(text: string): number {
-  const esc = text.lastIndexOf("\x1b");
+  const esc = text.lastIndexOf(ESC);
   if (esc === -1) return 0;
   const tail = text.slice(esc);
-  if (/^\x1b\[[0-9;:?<>=]*[A-Za-z~]/.test(tail)) return 0;
-  if (/^\x1bO[\s\S]/.test(tail)) return 0;
+  if (ANSI_INCOMPLETE_CSI_SEQUENCE.test(tail)) return 0;
+  if (ANSI_COMPLETE_SS3_SEQUENCE.test(tail)) return 0;
   if (tail.length >= 2 && tail[1] !== "[" && tail[1] !== "O") return 0;
   return tail.length;
 }
@@ -62,7 +61,7 @@ export class KeyDecoder {
     while (rest.length > 0) {
       if (this.paste !== null) {
         const combined = this.paste + rest;
-        const end = combined.indexOf(PASTE_END);
+        const end = combined.indexOf(BRACKETED_PASTE_END);
         if (end === -1) {
           this.paste = combined;
           return tokens;
@@ -70,11 +69,11 @@ export class KeyDecoder {
         const pasted = normalizePaste(combined.slice(0, end));
         this.paste = null;
         if (pasted.length > 0) tokens.push({ type: "text", text: pasted });
-        rest = combined.slice(end + PASTE_END.length);
+        rest = combined.slice(end + BRACKETED_PASTE_END.length);
         continue;
       }
 
-      const start = rest.indexOf(PASTE_START);
+      const start = rest.indexOf(BRACKETED_PASTE_START);
       if (start === -1) {
         if (looksLikeRawPaste(rest)) {
           const pasted = normalizePaste(rest);
@@ -87,15 +86,15 @@ export class KeyDecoder {
 
       if (start > 0) tokens.push(...parseKeyTokens(rest.slice(0, start)));
 
-      const after = rest.slice(start + PASTE_START.length);
-      const end = after.indexOf(PASTE_END);
+      const after = rest.slice(start + BRACKETED_PASTE_START.length);
+      const end = after.indexOf(BRACKETED_PASTE_END);
       if (end === -1) {
         this.paste = after;
         return tokens;
       }
       const pasted = normalizePaste(after.slice(0, end));
       if (pasted.length > 0) tokens.push({ type: "text", text: pasted });
-      rest = after.slice(end + PASTE_END.length);
+      rest = after.slice(end + BRACKETED_PASTE_END.length);
     }
 
     return tokens;

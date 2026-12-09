@@ -1,3 +1,4 @@
+import { CONTROL_INTERRUPT, KEY_CTRL_C_CSI_U } from "../../../src/cli/terminalSequences.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { PassThrough, Writable } from "node:stream";
 import type { Session } from "../../../src/core/types.ts";
@@ -143,11 +144,11 @@ describe("TUI runner integration", () => {
     await waitFor(() => stdout.output().includes(stall ? "Partial response" : "Done reading."));
     if (stall) {
       expect(app.isReadingInput).toBe(false);
-      stdin.write("\x1b[99;5u");
+      stdin.write(KEY_CTRL_C_CSI_U);
     }
     await waitFor(() => app.isReadingInput);
 
-    stdin.write("\x03");
+    stdin.write(CONTROL_INTERRUPT);
     await runPromise;
 
     const rendered = stdout.output();

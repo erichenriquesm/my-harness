@@ -1,29 +1,29 @@
+import { HARNESS_ERROR_CODE } from "../../core/errors.ts";
+import { AUDIT_EVENT_TYPE } from "../../core/types.ts";
 import type { Session, TaskPlan, ToolCall, ToolResult } from "../../core/types.ts";
 import type {
+  ExecuteToolCallInput,
+  LogToolResultInput,
   RunAgentTurnDeps,
-  ToolApprovalResult,
+  RunExecutorInput,
   ToolCallRuntimeMeta,
-} from "./types.ts";
+  ToolApprovalResult,
+  ToolExecutor,
+} from "./types/index.ts";
 import { approveToolCall } from "./approveToolCall.ts";
 
-export async function executeToolCall(
-  call: ToolCall,
-  session: Session,
-  deps: RunAgentTurnDeps,
-  meta: ToolCallRuntimeMeta,
-  onPlanUpdated: (plan: TaskPlan) => void,
-  signal?: AbortSignal,
-): Promise<ToolResult> {
+export async function executeToolCall(input: ExecuteToolCallInput): Promise<ToolResult> {
+  const { call, session, deps, meta, onPlanUpdated, signal } = input;
   const startedAt = deps.clock.now().getTime();
-  const approval = await approveToolCall(call, session, deps, meta);
+  const approval = await approveToolCall({ call, session, deps, meta });
   if (!approval.allowed) return deniedResult(call, approval);
 
   const executor = deps.toolRegistry.get(call.name);
   if (!executor) return unknownToolResult(call);
 
   deps.uiRenderer.onToolStart?.(call.name, call.args);
-  const result = await runExecutor(call, session, executor, meta, onPlanUpdated, signal);
-  await logToolResult(call, session, deps, meta, approval.decision, result, startedAt);
+  const result = await runExecutor({ call, session, executor, meta, onPlanUpdated, signal });
+  await logToolResult({ call, session, deps, meta, decision: approval.decision, result, startedAt });
   deps.uiRenderer.onToolResult?.(result);
   return result;
 }
@@ -33,7 +33,7 @@ function deniedResult(call: ToolCall, approval: ToolApprovalResult): ToolResult 
     toolCallId: call.id,
     toolName: call.name,
     ok: false,
-    output: approval.denialMessage ?? "PERMISSION_DENIED",
+    output: approval.denialMessage ?? HARNESS_ERROR_CODE.PERMISSION_DENIED,
   };
 }
 
@@ -41,14 +41,8 @@ function unknownToolResult(call: ToolCall): ToolResult {
   return { toolCallId: call.id, toolName: call.name, ok: false, output: `Unknown tool: ${call.name}` };
 }
 
-async function runExecutor(
-  call: ToolCall,
-  session: Session,
-  executor: NonNullable<ReturnType<RunAgentTurnDeps["toolRegistry"]["get"]>>,
-  meta: ToolCallRuntimeMeta,
-  onPlanUpdated: (plan: TaskPlan) => void,
-  signal?: AbortSignal,
-): Promise<ToolResult> {
+async function runExecutor(input: RunExecutorInput): Promise<ToolResult> {
+  const { call, session, executor, meta, onPlanUpdated, signal } = input;
   try {
     return await executor.execute(call.args, {
       repoRoot: session.repoRoot,
@@ -75,19 +69,12 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function logToolResult(
-  call: ToolCall,
-  session: Session,
-  deps: RunAgentTurnDeps,
-  meta: ToolCallRuntimeMeta,
-  decision: ToolApprovalResult["decision"],
-  result: ToolResult,
-  startedAt: number,
-): Promise<void> {
+async function logToolResult(input: LogToolResultInput): Promise<void> {
+  const { call, session, deps, meta, decision, result, startedAt } = input;
   await deps.auditLogger.log({
     timestamp: deps.clock.now().toISOString(),
     sessionId: session.id,
-    eventType: "tool_call",
+    eventType: AUDIT_EVENT_TYPE.TOOL_CALL,
     toolName: call.name,
     summary: result.ok ? `${call.name} succeeded` : `${call.name} failed: ${result.output.slice(0, 120)}`,
     decision,

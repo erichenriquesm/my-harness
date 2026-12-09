@@ -1,23 +1,19 @@
 import { GoogleGenAI, type Part } from "@google/genai";
 import type { LlmFinishReason, LlmStreamEvent, LlmTurnInput, ToolCall } from "../../core/types.ts";
 import type { IdGenerator, LlmProvider } from "../../runtime/contracts.ts";
+import { classifyGeminiError } from "./geminiErrorClassifier.ts";
 import {
   buildThinkingConfig,
-  classifyGeminiError,
   getModelFamily,
   mapFinishReason,
   mapMessagesToGemini,
   mapToolDefinitions,
 } from "./geminiMapper.ts";
-import { type RetryOptions, openStreamAttempt, withRetryStream } from "../retry.ts";
+import { openStreamAttempt, withRetryStream } from "../retry.ts";
+import type { RetryOptions } from "../types/retry.ts";
+import type { GeminiProviderOptions } from "../types/providers.ts";
 
-export interface GeminiProviderOptions {
-  readonly apiKey: string;
-  readonly idGenerator: IdGenerator;
-  readonly baseUrl?: string;
-  readonly timeoutMs?: number;
-  readonly retryOptions?: Partial<RetryOptions>;
-}
+export type { GeminiProviderOptions } from "../types/providers.ts";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 
@@ -44,8 +40,11 @@ export class GeminiLlmProvider implements LlmProvider {
 
     const attempt = yield* withRetryStream(
       () =>
-        openStreamAttempt(this.timeoutMs, "Gemini request timed out", signal, (attemptSignal) =>
-          this.ai.models.generateContentStream({
+        openStreamAttempt({
+          timeoutMs: this.timeoutMs,
+          timeoutMessage: "Gemini request timed out",
+          signal,
+          operation: (attemptSignal) => this.ai.models.generateContentStream({
             model: input.model,
             contents,
             config: {
@@ -55,7 +54,7 @@ export class GeminiLlmProvider implements LlmProvider {
               abortSignal: attemptSignal,
             },
           }),
-        ),
+        }),
       classifyGeminiError,
       this.retryOptions,
       signal,

@@ -1,6 +1,11 @@
 export type PermissionMode = "ask" | "auto-edit" | "autonomous";
 
-export type PermissionOutcome = "allow" | "require_confirmation";
+export const PERMISSION_OUTCOME = {
+  ALLOW: "allow",
+  REQUIRE_CONFIRMATION: "require_confirmation",
+} as const;
+
+export type PermissionOutcome = typeof PERMISSION_OUTCOME[keyof typeof PERMISSION_OUTCOME];
 
 export interface PermissionDecision {
   readonly outcome: PermissionOutcome;
@@ -14,4 +19,16 @@ export interface ApprovalRequest {
   readonly reason: string;
   readonly commandPreview: string;
   readonly agentLabel?: string;
+}
+
+export interface PermissionEvaluationInput {
+  readonly toolName: string;
+  readonly args: Record<string, unknown>;
+  readonly repoRoot: string;
+  readonly mode?: PermissionMode;
+}
+
+export interface DestructiveShellPattern {
+  readonly pattern: RegExp;
+  readonly reason: string;
 }

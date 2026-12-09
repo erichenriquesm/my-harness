@@ -5,17 +5,19 @@ import type {
   ToolCall,
 } from "../../core/types.ts";
 import type { IdGenerator, LlmProvider } from "../../runtime/contracts.ts";
-import { type RetryOptions, openStreamAttempt, withRetryStream } from "../retry.ts";
-import { classifyHttpLlmError, HttpStatusError, parseSseStream } from "../sse.ts";
+import { openStreamAttempt, withRetryStream } from "../retry.ts";
+import type { RetryOptions } from "../types/retry.ts";
+import type {
+  OpenAIProviderOptions,
+  OpenAIStreamChunk,
+  OpenAIToolCallAccumulator,
+} from "../types/providers.ts";
+import { classifyHttpLlmError, HttpStatusError } from "../httpErrorClassifier.ts";
+import { parseSseStream } from "../sse.ts";
+import { HTTP_PROTOCOL, OPENAI_PROTOCOL, SSE_PROTOCOL } from "../protocolConstants.ts";
 import { mapOpenAIRequest, mapFinishReason } from "./openaiMapper.ts";
 
-export interface OpenAIProviderOptions {
-  readonly apiKey: string;
-  readonly idGenerator: IdGenerator;
-  readonly baseUrl?: string;
-  readonly timeoutMs?: number;
-  readonly retryOptions?: Partial<RetryOptions>;
-}
+export type { OpenAIProviderOptions } from "../types/providers.ts";
 
 const DEFAULT_BASE_URL = "https://api.openai.com";
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -40,21 +42,26 @@ export class OpenAILlmProvider implements LlmProvider {
 
     const attempt = yield* withRetryStream(
       () =>
-        openStreamAttempt(this.timeoutMs, "OpenAI request timed out", signal, async (attemptSignal) => {
-          const res = await fetch(`${this.baseUrl}/v1/chat/completions`, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${this.apiKey}`,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify(body),
-            signal: attemptSignal,
-          });
-          if (!res.ok) {
-            const errText = await res.text();
-            throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
-          }
-          return res;
+        openStreamAttempt({
+          timeoutMs: this.timeoutMs,
+          timeoutMessage: "OpenAI request timed out",
+          signal,
+          operation: async (attemptSignal) => {
+            const res = await fetch(`${this.baseUrl}${OPENAI_PROTOCOL.chatCompletionsPath}`, {
+              method: HTTP_PROTOCOL.postMethod,
+              headers: {
+                [HTTP_PROTOCOL.authorizationHeader]: `${HTTP_PROTOCOL.bearerScheme} ${this.apiKey}`,
+                [HTTP_PROTOCOL.contentTypeHeader]: HTTP_PROTOCOL.jsonMediaType,
+              },
+              body: JSON.stringify(body),
+              signal: attemptSignal,
+            });
+            if (!res.ok) {
+              const errText = await res.text();
+              throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
+            }
+            return res;
+          },
         }),
       classifyHttpLlmError,
       this.retryOptions,
@@ -74,28 +81,11 @@ export class OpenAILlmProvider implements LlmProvider {
       let completionTokens = 0;
       let totalTokens = 0;
 
-      const toolAccumulators = new Map<number, { id: string; name: string; argsJson: string }>();
+      const toolAccumulators = new Map<number, OpenAIToolCallAccumulator>();
 
       for await (const sse of parseSseStream(response.body)) {
-        if (sse.data === "[DONE]") break;
-        const parsed = JSON.parse(sse.data) as {
-          choices?: Array<{
-            delta?: {
-              content?: string | null;
-              tool_calls?: Array<{
-                index?: number;
-                id?: string;
-                function?: { name?: string; arguments?: string };
-              }>;
-            };
-            finish_reason?: string | null;
-          }>;
-          usage?: {
-            prompt_tokens?: number;
-            completion_tokens?: number;
-            total_tokens?: number;
-          };
-        };
+        if (sse.data === SSE_PROTOCOL.streamDoneMarker) break;
+        const parsed = JSON.parse(sse.data) as OpenAIStreamChunk;
 
         if (parsed.usage) {
           promptTokens = parsed.usage.prompt_tokens ?? promptTokens;

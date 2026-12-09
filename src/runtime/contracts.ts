@@ -4,6 +4,12 @@ export type { ToolRegistry } from "./contracts/toolRegistry.ts";
 export type { ApprovalPrompter } from "./contracts/approvalPrompter.ts";
 export type { SessionStore } from "./contracts/sessionStore.ts";
 export type { AuditLogger } from "./contracts/auditLogger.ts";
-export type { UiRenderer } from "./contracts/uiRenderer.ts";
+export type {
+  RetryNotice,
+  SubagentEnded,
+  SubagentProgress,
+  SubagentStarted,
+  UiRenderer,
+} from "./contracts/uiRenderer.ts";
 export type { Clock } from "./contracts/clock.ts";
 export type { IdGenerator } from "./contracts/idGenerator.ts";

@@ -1,42 +1,7 @@
-import {
-  ContextLengthExceededError,
-  HarnessError,
-  LlmQuotaExceededError,
-  LlmTransientError,
-} from "../core/errors.ts";
+import { SSE_PROTOCOL } from "./protocolConstants.ts";
+import type { SseEvent } from "./types/streaming.ts";
 
-export interface SseEvent {
-  readonly event?: string;
-  readonly data: string;
-}
-
-export class HttpStatusError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
-
-export function classifyHttpLlmError(error: unknown): Error {
-  if (error instanceof HarnessError) return error;
-
-  const status = error instanceof HttpStatusError ? error.status : undefined;
-  const message = error instanceof Error ? error.message : String(error);
-
-  if (status === 429) {
-    return new LlmQuotaExceededError(message);
-  }
-  if (status === 400 && /(token|context|length|maximum context|too many tokens)/i.test(message)) {
-    return new ContextLengthExceededError(message);
-  }
-  if ((status !== undefined && status >= 500) || /(ECONNRESET|ETIMEDOUT|fetch failed|network)/i.test(message)) {
-    return new LlmTransientError(message, status, { cause: error });
-  }
-  if (error instanceof Error) return error;
-  return new Error(message);
-}
+export type { SseEvent } from "./types/streaming.ts";
 
 export async function* parseSseStream(body: ReadableStream<Uint8Array>): AsyncIterable<SseEvent> {
   const reader = body.getReader();
@@ -64,13 +29,13 @@ export async function* parseSseStream(body: ReadableStream<Uint8Array>): AsyncIt
           continue;
         }
 
-        if (line.startsWith(":")) continue;
-        if (line.startsWith("event:")) {
-          currentEvent = line.slice(6).trim();
+        if (line.startsWith(SSE_PROTOCOL.commentPrefix)) continue;
+        if (line.startsWith(SSE_PROTOCOL.eventFieldPrefix)) {
+          currentEvent = line.slice(SSE_PROTOCOL.eventFieldPrefix.length).trim();
           continue;
         }
-        if (line.startsWith("data:")) {
-          dataLines.push(line.slice(5).trimStart());
+        if (line.startsWith(SSE_PROTOCOL.dataFieldPrefix)) {
+          dataLines.push(line.slice(SSE_PROTOCOL.dataFieldPrefix.length).trimStart());
         }
       }
     }

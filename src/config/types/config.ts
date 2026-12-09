@@ -1,4 +1,4 @@
-import type { PermissionMode, ReasoningEffort } from "../core/types.ts";
+import type { PermissionMode, ReasoningEffort } from "../../core/types.ts";
 
 export interface LoadConfigOptions {
   readonly env?: Record<string, string | undefined>;

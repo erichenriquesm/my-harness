@@ -1,23 +1,7 @@
-import type { ProjectInstructions, Session, SubagentTaskInput, SubagentTaskOutput } from "../core/types.ts";
-import { type RunAgentTurnDeps, runAgentTurn } from "../runtime/runAgentTurn.ts";
-import type { TerminalRenderer } from "./terminalRenderer.ts";
+import { runAgentTurn } from "../runtime/runAgentTurn.ts";
+import type { OneShotOptions } from "./types/index.ts";
 
-export interface OneShotOptions {
-  readonly session: Session;
-  readonly prompt: string;
-  readonly contextWindowTokens: number;
-  readonly maxIterations: number;
-  readonly gitBranch?: string;
-  readonly projectInstructions?: ProjectInstructions;
-  readonly renderer: TerminalRenderer;
-  readonly deps: RunAgentTurnDeps;
-  readonly runSubagents?: (
-    tasks: readonly SubagentTaskInput[],
-    getSession: () => Session,
-    updateSession: (updater: (session: Session) => Session) => void,
-    signal?: AbortSignal,
-  ) => Promise<readonly SubagentTaskOutput[]>;
-}
+export type { OneShotOptions } from "./types/index.ts";
 
 export async function runOneShot(options: OneShotOptions): Promise<number> {
   const controller = new AbortController();

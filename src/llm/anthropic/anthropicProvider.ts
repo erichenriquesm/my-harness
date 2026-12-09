@@ -5,21 +5,18 @@ import type {
   ToolCall,
 } from "../../core/types.ts";
 import type { IdGenerator, LlmProvider } from "../../runtime/contracts.ts";
-import { type RetryOptions, openStreamAttempt, withRetryStream } from "../retry.ts";
-import { classifyHttpLlmError, HttpStatusError, parseSseStream } from "../sse.ts";
+import { openStreamAttempt, withRetryStream } from "../retry.ts";
+import type { RetryOptions } from "../types/retry.ts";
+import type { AnthropicProviderOptions } from "../types/providers.ts";
+import { classifyHttpLlmError, HttpStatusError } from "../httpErrorClassifier.ts";
+import { parseSseStream } from "../sse.ts";
+import { ANTHROPIC_PROTOCOL, HTTP_PROTOCOL, SSE_PROTOCOL } from "../protocolConstants.ts";
 import { mapAnthropicRequest, mapStopReason } from "./anthropicMapper.ts";
 
-export interface AnthropicProviderOptions {
-  readonly apiKey: string;
-  readonly idGenerator: IdGenerator;
-  readonly baseUrl?: string;
-  readonly timeoutMs?: number;
-  readonly retryOptions?: Partial<RetryOptions>;
-}
+export type { AnthropicProviderOptions } from "../types/providers.ts";
 
 const DEFAULT_BASE_URL = "https://api.anthropic.com";
 const DEFAULT_TIMEOUT_MS = 60_000;
-const ANTHROPIC_VERSION = "2023-06-01";
 export class AnthropicLlmProvider implements LlmProvider {
   private readonly apiKey: string;
   private readonly idGenerator: IdGenerator;
@@ -40,22 +37,27 @@ export class AnthropicLlmProvider implements LlmProvider {
 
     const attempt = yield* withRetryStream(
       () =>
-        openStreamAttempt(this.timeoutMs, "Anthropic request timed out", signal, async (attemptSignal) => {
-          const res = await fetch(`${this.baseUrl}/v1/messages`, {
-            method: "POST",
-            headers: {
-              "x-api-key": this.apiKey,
-              "anthropic-version": ANTHROPIC_VERSION,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify(body),
-            signal: attemptSignal,
-          });
-          if (!res.ok) {
-            const errText = await res.text();
-            throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
-          }
-          return res;
+        openStreamAttempt({
+          timeoutMs: this.timeoutMs,
+          timeoutMessage: "Anthropic request timed out",
+          signal,
+          operation: async (attemptSignal) => {
+            const res = await fetch(`${this.baseUrl}${ANTHROPIC_PROTOCOL.messagesPath}`, {
+              method: HTTP_PROTOCOL.postMethod,
+              headers: {
+                [ANTHROPIC_PROTOCOL.apiKeyHeader]: this.apiKey,
+                [ANTHROPIC_PROTOCOL.versionHeader]: ANTHROPIC_PROTOCOL.apiVersion,
+                [HTTP_PROTOCOL.contentTypeHeader]: HTTP_PROTOCOL.jsonMediaType,
+              },
+              body: JSON.stringify(body),
+              signal: attemptSignal,
+            });
+            if (!res.ok) {
+              const errText = await res.text();
+              throw new HttpStatusError(res.status, errText || `HTTP ${res.status}`);
+            }
+            return res;
+          },
         }),
       classifyHttpLlmError,
       this.retryOptions,
@@ -78,56 +80,56 @@ export class AnthropicLlmProvider implements LlmProvider {
       const toolCalls: ToolCall[] = [];
 
       for await (const sse of parseSseStream(response.body)) {
-        if (sse.data === "[DONE]") break;
+        if (sse.data === SSE_PROTOCOL.streamDoneMarker) break;
         const parsed = JSON.parse(sse.data) as Record<string, unknown>;
         const eventType = typeof parsed.type === "string" ? parsed.type : sse.event;
 
-        if (eventType === "message_start") {
+        if (eventType === ANTHROPIC_PROTOCOL.eventType.messageStart) {
           const msg = parsed.message as { usage?: { input_tokens?: number } } | undefined;
           promptTokens = msg?.usage?.input_tokens ?? promptTokens;
           continue;
         }
 
-        if (eventType === "content_block_start") {
+        if (eventType === ANTHROPIC_PROTOCOL.eventType.contentBlockStart) {
           const idx = typeof parsed.index === "number" ? parsed.index : blocks.length;
           const block = (parsed.content_block as Record<string, unknown> | undefined) ?? {};
           blocks[idx] = { ...block };
-          if (block.type === "tool_use") {
+          if (block.type === ANTHROPIC_PROTOCOL.contentBlockType.toolUse) {
             partialToolJson.set(idx, "");
           }
           continue;
         }
 
-        if (eventType === "content_block_delta") {
+        if (eventType === ANTHROPIC_PROTOCOL.eventType.contentBlockDelta) {
           const idx = typeof parsed.index === "number" ? parsed.index : 0;
           const delta = (parsed.delta as Record<string, unknown> | undefined) ?? {};
           const block = blocks[idx];
 
-          if (delta.type === "thinking_delta" && typeof delta.thinking === "string") {
+          if (delta.type === ANTHROPIC_PROTOCOL.deltaType.thinking && typeof delta.thinking === "string") {
             if (block) block.thinking = `${String(block.thinking ?? "")}${delta.thinking}`;
             yield { type: "thought_delta", text: delta.thinking };
             continue;
           }
-          if (delta.type === "signature_delta" && typeof delta.signature === "string") {
+          if (delta.type === ANTHROPIC_PROTOCOL.deltaType.signature && typeof delta.signature === "string") {
             if (block) block.signature = `${String(block.signature ?? "")}${delta.signature}`;
             continue;
           }
-          if (delta.type === "text_delta" && typeof delta.text === "string") {
+          if (delta.type === ANTHROPIC_PROTOCOL.deltaType.text && typeof delta.text === "string") {
             if (block) block.text = `${String(block.text ?? "")}${delta.text}`;
             content += delta.text;
             yield { type: "text_delta", text: delta.text };
             continue;
           }
-          if (delta.type === "input_json_delta" && typeof delta.partial_json === "string") {
+          if (delta.type === ANTHROPIC_PROTOCOL.deltaType.inputJson && typeof delta.partial_json === "string") {
             partialToolJson.set(idx, `${partialToolJson.get(idx) ?? ""}${delta.partial_json}`);
           }
           continue;
         }
 
-        if (eventType === "content_block_stop") {
+        if (eventType === ANTHROPIC_PROTOCOL.eventType.contentBlockStop) {
           const idx = typeof parsed.index === "number" ? parsed.index : 0;
           const block = blocks[idx];
-          if (block?.type === "tool_use") {
+          if (block?.type === ANTHROPIC_PROTOCOL.contentBlockType.toolUse) {
             const rawArgs = partialToolJson.get(idx) ?? "{}";
             const parsedArgs = rawArgs.trim().length > 0 ? (JSON.parse(rawArgs) as Record<string, unknown>) : {};
             block.input = parsedArgs;
@@ -140,7 +142,7 @@ export class AnthropicLlmProvider implements LlmProvider {
           continue;
         }
 
-        if (eventType === "message_delta") {
+        if (eventType === ANTHROPIC_PROTOCOL.eventType.messageDelta) {
           const delta = parsed.delta as { stop_reason?: unknown } | undefined;
           if (delta?.stop_reason) {
             finishReason = mapStopReason(delta.stop_reason);

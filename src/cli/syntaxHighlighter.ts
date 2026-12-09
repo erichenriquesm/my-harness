@@ -1,14 +1,15 @@
+import { ANSI_DIM, ANSI_CYAN, ANSI_GREEN, ANSI_MAGENTA, ANSI_BOLD, ANSI_RESET } from "./terminalSequences.ts";
 export function highlightCodeBlock(code: string, language?: string, useColor = true): string {
   if (!useColor) {
     const langHeader = language ? "```" + language + "\n" : "```\n";
     return langHeader + code + "\n```";
   }
-  const dim = "\x1b[90m";
-  const cyan = "\x1b[36m";
-  const green = "\x1b[32m";
-  const magenta = "\x1b[35m";
-  const bold = "\x1b[1m";
-  const reset = "\x1b[0m";
+  const dim = ANSI_DIM;
+  const cyan = ANSI_CYAN;
+  const green = ANSI_GREEN;
+  const magenta = ANSI_MAGENTA;
+  const bold = ANSI_BOLD;
+  const reset = ANSI_RESET;
 
   const lines = code.split("\n");
   const highlightedLines = lines.map((line) => {

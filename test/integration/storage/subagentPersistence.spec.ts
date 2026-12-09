@@ -38,7 +38,7 @@ describe("TI-06 / TI-07: subagent persistence and audit logs", () => {
     tempDirs.push(repo);
 
     const store = new JsonSessionStore(home);
-    const auditLogger = new JsonlAuditLogger(home, repo);
+    const auditLogger = new JsonlAuditLogger({ harnessHomeDir: home, repoRoot: repo });
 
     let session: Session = {
       id: "ses_sub_1",
@@ -66,10 +66,10 @@ describe("TI-06 / TI-07: subagent persistence and audit logs", () => {
       ],
     ]);
 
-    const results = await orchestrateSubagents(
-      [{ agentName: "reviewer", prompt: "Check src/" }],
-      0,
-      {
+    const results = await orchestrateSubagents({
+      tasks: [{ agentName: "reviewer", prompt: "Check src/" }],
+      parentDepth: 0,
+      deps: {
         llmProvider: llm,
         baseToolRegistry: new FakeToolRegistry([]),
         approvalPrompter: new FakeApprovalPrompter("approve"),
@@ -80,11 +80,11 @@ describe("TI-06 / TI-07: subagent persistence and audit logs", () => {
         idGenerator: new FakeIdGenerator(),
         contextWindowTokens: 10000,
       },
-      () => session,
-      (u) => {
-        session = u(session);
+      getParentSession: () => session,
+      updateParentSession: (update) => {
+        session = update(session);
       },
-    );
+    });
 
     session = { ...session, activeAgentId: results[0]?.subagentId ?? null };
     await store.save(session);

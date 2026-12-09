@@ -12,9 +12,9 @@ import { handleIdleInput } from "./app/idleInput.ts";
 import { normalizePrompt, pageStep } from "./app/prompt.ts";
 import { Spinner } from "./app/spinner.ts";
 import { writeTranscript } from "./app/transcriptOutput.ts";
-import type { ApprovalDecision, TuiAppOptions } from "./app/types.ts";
+import type { ApprovalDecision, TuiAppOptions } from "./app/types/index.ts";
 
-export type { ApprovalDecision, TuiAppOptions } from "./app/types.ts";
+export type { ApprovalDecision, HandleIdleInput, TuiAppOptions } from "./app/types/index.ts";
 const RENDER_INTERVAL_MS = 16;
 
 /**
@@ -223,12 +223,12 @@ export class TuiApp {
   }
 
   private handleBusyKey(token: Parameters<InputEditor["handle"]>[0]): void {
-    handleIdleInput(
+    handleIdleInput({
       token,
-      pageStep(this.screen.rows),
-      (delta) => this.scrollBy(delta),
-      () => this.abortHandler?.(),
-    );
+      pageDistance: pageStep(this.screen.rows),
+      scroll: (delta) => this.scrollBy(delta),
+      interrupt: () => this.abortHandler?.(),
+    });
   }
 
   private handleInputKey(token: Parameters<InputEditor["handle"]>[0]): void {
