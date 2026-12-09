@@ -27,6 +27,9 @@ Separe **núcleo/runtime** de **integrações externas** (LLM, filesystem, shell
 - **Comentários:** só em último caso para explicar o **porquê** (trade-off, limitação de API/SDK), nunca *o quê* o código faz. Proibido código comentado.
 - **Sem abstração especulativa:** duas ocorrências são toleráveis; na terceira, extraia.
 - **Erros tipados:** use classes de erro específicas para falhas conhecidas do domínio/runtime, nunca strings soltas sem contexto.
+- **Tamanho e legibilidade:** arquivos TypeScript em `src/` e `test/` têm no máximo **300 linhas**. Ao se aproximar do limite, extraia responsabilidades coesas em módulos próprios. O limite não justifica dividir funções, tipos ou fluxos de forma artificial: cada arquivo deve continuar fácil de localizar, ler e entender.
+- **Tipos por domínio:** quando vários tipos de domínios diferentes crescerem juntos, organize-os em módulos dentro de uma pasta `types/` do domínio responsável e exponha um barrel pequeno para compatibilidade. Tipos usados por um único módulo podem permanecer junto dele; evite um arquivo global de tipos sem coesão.
+- **Responsabilidade única:** cada módulo deve ter um motivo claro para mudar. Separe preparação, execução, persistência, apresentação e integração quando forem responsabilidades independentes, mantendo a coordenação do fluxo principal explícita e curta.
 
 ## 4. Convenções de Nomes
 

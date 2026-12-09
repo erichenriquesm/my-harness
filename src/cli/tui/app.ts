@@ -1,27 +1,20 @@
 import { Writable } from "node:stream";
 import type { ApprovalRequest } from "../../core/types.ts";
-import { stripAnsi } from "../replInput.ts";
 import { InputEditor } from "./input.ts";
 import {
-  type ApprovalModal,
   buildFrame,
-  paint,
-  STYLE,
   type StatusState,
   Transcript,
 } from "./model.ts";
 import { Screen } from "./screen.ts";
+import { ApprovalDialog } from "./app/approval.ts";
+import { handleIdleInput } from "./app/idleInput.ts";
+import { normalizePrompt, pageStep } from "./app/prompt.ts";
+import { Spinner } from "./app/spinner.ts";
+import { writeTranscript } from "./app/transcriptOutput.ts";
+import type { ApprovalDecision, TuiAppOptions } from "./app/types.ts";
 
-export type ApprovalDecision = "approve" | "approve_session" | "deny";
-
-export interface TuiAppOptions {
-  readonly stdin?: NodeJS.ReadStream;
-  readonly stdout?: NodeJS.WriteStream;
-  readonly useColor?: boolean;
-  readonly status: StatusState;
-}
-
-const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
+export type { ApprovalDecision, TuiAppOptions } from "./app/types.ts";
 const RENDER_INTERVAL_MS = 16;
 
 /**
@@ -34,6 +27,7 @@ export class TuiApp {
   private readonly screen: Screen;
   private readonly stdout: NodeJS.WriteStream;
   private readonly sink: NodeJS.WriteStream;
+  private readonly spinner = new Spinner();
   private status: StatusState;
   private editor: InputEditor | null = null;
   private inputResolve: ((value: string | null) => void) | null = null;
@@ -45,11 +39,8 @@ export class TuiApp {
   private inputMaxScroll = 0;
   private inputRows = 0;
   private inputHeight = 1;
-  private modal: ApprovalModal | null = null;
-  private approvalResolve: ((decision: ApprovalDecision) => void) | null = null;
+  private readonly approvalDialog = new ApprovalDialog();
   private abortHandler: (() => void) | null = null;
-  private spinnerTimer: ReturnType<typeof setInterval> | null = null;
-  private spinnerIndex = 0;
   private renderTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
 
@@ -98,10 +89,7 @@ export class TuiApp {
       clearTimeout(this.renderTimer);
       this.renderTimer = null;
     }
-    const approval = this.approvalResolve;
-    this.approvalResolve = null;
-    this.modal = null;
-    approval?.("deny");
+    this.approvalDialog.cancel();
     const input = this.inputResolve;
     this.inputResolve = null;
     input?.(null);
@@ -119,7 +107,7 @@ export class TuiApp {
     this.status = {
       ...this.status,
       busy: label,
-      spinner: label ? SPINNER_FRAMES[this.spinnerIndex] : undefined,
+      spinner: label ? this.spinner.frame : undefined,
     };
     if (label) this.startSpinner();
     else this.stopSpinner();
@@ -145,7 +133,7 @@ export class TuiApp {
 
   readLine(prompt: string, options: { recordHistory?: boolean } = {}): Promise<string | null> {
     if (this.inputResolve) return Promise.reject(new Error("readLine already in progress"));
-    this.inputPrompt = this.normalizePrompt(prompt);
+    this.inputPrompt = normalizePrompt(prompt, this.screen.cols);
     this.recordHistory = options.recordHistory ?? true;
     this.editor = new InputEditor(this.history);
     this.scrollOffset = 0;
@@ -162,16 +150,7 @@ export class TuiApp {
   }
 
   requestApproval(request: ApprovalRequest): Promise<ApprovalDecision> {
-    const source = request.agentLabel ? `${request.agentLabel} → ${request.toolName}` : request.toolName;
-    this.modal = {
-      title: `Approval required · ${source}`,
-      lines: [`Reason: ${request.reason}`, `Command: ${request.commandPreview}`],
-      hint: "[y] allow once · [a] always this session · [n] deny",
-    };
-    return new Promise<ApprovalDecision>((resolve) => {
-      this.approvalResolve = resolve;
-      this.renderNow();
-    });
+    return this.approvalDialog.request(request, () => this.renderNow());
   }
 
   resetScroll(): void {
@@ -202,7 +181,7 @@ export class TuiApp {
       scrollOffset: this.scrollOffset,
       inputScroll: this.inputScroll,
       suggestions: this.editor?.suggestions ?? [],
-      modal: this.modal ?? undefined,
+      modal: this.approvalDialog.modal ?? undefined,
     });
     this.scrollOffset = frame.scrollOffset;
     this.inputScroll = frame.inputScroll;
@@ -220,36 +199,20 @@ export class TuiApp {
     }, RENDER_INTERVAL_MS);
   }
 
-  private normalizePrompt(prompt: string): string {
-    const clean = stripAnsi(prompt).replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
-    const max = Math.max(4, Math.min(60, this.screen.cols - 8));
-    const text = clean.length > max ? `${clean.slice(0, max - 3)}...` : clean;
-    return text.length === 0 ? "❯ " : `${text} `;
-  }
-
-  private pageStep(): number {
-    return Math.max(1, this.screen.rows - 8);
-  }
-
   private startSpinner(): void {
-    if (this.spinnerTimer) return;
-    this.spinnerTimer = setInterval(() => {
-      this.spinnerIndex = (this.spinnerIndex + 1) % SPINNER_FRAMES.length;
-      this.status = { ...this.status, spinner: SPINNER_FRAMES[this.spinnerIndex] };
+    this.spinner.start((frame) => {
+      this.status = { ...this.status, spinner: frame };
       this.renderNow();
-    }, 90);
+    });
   }
 
   private stopSpinner(): void {
-    if (this.spinnerTimer) {
-      clearInterval(this.spinnerTimer);
-      this.spinnerTimer = null;
-    }
+    this.spinner.stop();
   }
 
   private handleKey(token: Parameters<InputEditor["handle"]>[0]): void {
-    if (this.modal) {
-      this.handleModalKey(token);
+    if (this.approvalDialog.isOpen) {
+      this.approvalDialog.handleKey(token, () => this.abortHandler?.(), () => this.renderNow());
       return;
     }
     if (this.inputResolve) {
@@ -260,29 +223,24 @@ export class TuiApp {
   }
 
   private handleBusyKey(token: Parameters<InputEditor["handle"]>[0]): void {
-    if (token.type === "pageUp") {
-      this.scrollBy(this.pageStep());
-    } else if (token.type === "pageDown") {
-      this.scrollBy(-this.pageStep());
-    } else if (token.type === "scrollUp") {
-      this.scrollBy(3);
-    } else if (token.type === "scrollDown") {
-      this.scrollBy(-3);
-    } else if (token.type === "sigint" || token.type === "eof") {
-      this.abortHandler?.();
-    }
+    handleIdleInput(
+      token,
+      pageStep(this.screen.rows),
+      (delta) => this.scrollBy(delta),
+      () => this.abortHandler?.(),
+    );
   }
 
   private handleInputKey(token: Parameters<InputEditor["handle"]>[0]): void {
     if (!this.editor) return;
     if (token.type === "pageUp") {
       if (this.scrollInput(1, Math.max(1, this.inputHeight - 1))) return;
-      this.scrollBy(this.pageStep());
+      this.scrollBy(pageStep(this.screen.rows));
       return;
     }
     if (token.type === "pageDown") {
       if (this.scrollInput(-1, Math.max(1, this.inputHeight - 1))) return;
-      this.scrollBy(-this.pageStep());
+      this.scrollBy(-pageStep(this.screen.rows));
       return;
     }
     if (token.type === "scrollUp") {
@@ -325,28 +283,6 @@ export class TuiApp {
     return true;
   }
 
-  private handleModalKey(token: Parameters<InputEditor["handle"]>[0]): void {
-    let decision: ApprovalDecision | null = null;
-
-    if (token.type === "sigint") this.abortHandler?.();
-
-    if (token.type === "text") {
-      const key = token.text.trim().toLowerCase();
-      if (key === "a" || key === "always" || key === "sempre") decision = "approve_session";
-      else if (key === "y" || key === "yes" || key === "s" || key === "sim") decision = "approve";
-      else if (key === "n" || key === "no" || key === "nao" || key === "não") decision = "deny";
-    } else if (token.type === "submit" || token.type === "sigint" || token.type === "eof") {
-      decision = "deny";
-    }
-
-    if (!decision) return;
-    const resolve = this.approvalResolve;
-    this.approvalResolve = null;
-    this.modal = null;
-    this.renderNow();
-    resolve?.(decision);
-  }
-
   private finishInput(value: string | null): void {
     const resolve = this.inputResolve;
     this.inputResolve = null;
@@ -359,13 +295,6 @@ export class TuiApp {
   }
 
   private dumpTranscript(): void {
-    const lines = this.transcript.lines;
-    const partial = this.transcript.getPartial();
-    if (lines.length === 0 && !partial) return;
-    const useColor = this.screen.useColor;
-    const out: string[] = ["", paint(STYLE.dim, "── transcript ──", useColor)];
-    for (const line of lines) out.push(paint(line.style, line.text, useColor));
-    if (partial) out.push(paint(partial.style, partial.text, useColor));
-    this.stdout.write(`${out.join("\n")}\n`);
+    writeTranscript(this.stdout, this.transcript.lines, this.transcript.getPartial() ?? undefined, this.screen.useColor);
   }
 }
