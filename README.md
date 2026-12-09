@@ -2,6 +2,27 @@
 
 Harness experimental de agentes para terminal, escrito em Bun e TypeScript. O projeto implementa o próprio ciclo de execução para explorar como um agente combina chamadas ao modelo, ferramentas locais, aprovação humana e continuidade entre sessões. A interface oferece TUI em tela cheia, REPL e execução one-shot com streaming.
 
+## Demonstração
+
+Dois subagentes investigam em paralelo por que o teste de saudação falha. O coordenador reúne os achados, pede aprovação para corrigir a API, mostra o diff e pede aprovação para rodar `bun test`. A gravação usa um repositório de exemplo e respostas de modelo simuladas localmente.
+
+![Demonstração da TUI com investigação paralela por subagentes, aprovação da correção, diff e teste passando](docs/media/harness-demo.gif)
+
+<details>
+<summary>Ver capturas do terminal</summary>
+
+| Aprovação da edição | Diff e teste concluído |
+| --- | --- |
+| [![A TUI aguarda aprovação para editar greet.ts](docs/media/harness-approval.png)](docs/media/harness-approval.png) | [![A TUI mostra o diff de greet.ts e o resultado do teste](docs/media/harness-result.png)](docs/media/harness-result.png) |
+
+</details>
+
+### Subagentes em paralelo
+
+Dois subagentes analisam a API e seus testes em paralelo. A captura foi feita durante a execução de `orchestrateAgents`.
+
+![TUI do my-harness com os subagentes api e testes trabalhando em paralelo](docs/media/harness-subagents.png)
+
 ## Como funciona o runtime
 
 A CLI seleciona o provedor, resolve a raiz do repositório e cria ou retoma uma sessão. O runtime recebe as dependências por contratos, incluindo provedor de LLM, registro de ferramentas, armazenamento, auditoria e interface de terminal. [Ponto de entrada](src/main.ts) · [Contratos do runtime](src/runtime/contracts.ts)
