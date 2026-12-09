@@ -99,6 +99,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
         session: currentSession,
         provider: options.provider,
         saveModel: options.saveModel,
+        saveReasoning: options.saveReasoning,
         contextWindowTokens: options.contextWindowTokens,
         sessionStore: options.deps.sessionStore,
         stdout,

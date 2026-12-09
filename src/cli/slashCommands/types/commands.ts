@@ -1,4 +1,4 @@
-import type { Session } from "../../../core/types.ts";
+import type { ReasoningEffort, Session } from "../../../core/types.ts";
 import type { SessionStore } from "../../../runtime/contracts.ts";
 
 export interface SlashCommandContext {
@@ -10,6 +10,7 @@ export interface SlashCommandContext {
   readonly ask?: (question: string) => Promise<string>;
   readonly modelChoices?: readonly string[];
   readonly saveModel?: (model: string) => Promise<void>;
+  readonly saveReasoning?: (reasoningEffort: ReasoningEffort) => Promise<void>;
 }
 
 export interface SlashCommandResult {

@@ -48,6 +48,7 @@ export async function handleReasoning(input: SlashCommandInput): Promise<SlashCo
     context.stdout.write("Usage: /reasoning <off|low|medium|high|auto>\n");
     return { handled: true, session: context.session };
   }
+  await context.saveReasoning?.(reasoning as ReasoningEffort);
   return saveSessionValue(input, { reasoningEffort: reasoning as ReasoningEffort }, `Reasoning set to: ${reasoning}\n`);
 }
 

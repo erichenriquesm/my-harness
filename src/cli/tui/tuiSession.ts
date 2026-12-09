@@ -81,6 +81,7 @@ export class TuiSession {
       session: this.currentSession,
       provider: this.options.provider,
       saveModel: this.options.saveModel,
+      saveReasoning: this.options.saveReasoning,
       contextWindowTokens: this.options.contextWindowTokens,
       sessionStore: this.options.deps.sessionStore,
       stdout: this.app.slashStdout(),

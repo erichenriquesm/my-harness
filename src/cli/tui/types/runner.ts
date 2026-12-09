@@ -1,4 +1,4 @@
-import type { ProjectInstructions, Session, SubagentRun, SubagentTaskOutput } from "../../../core/types.ts";
+import type { ProjectInstructions, ReasoningEffort, Session, SubagentRun, SubagentTaskOutput } from "../../../core/types.ts";
 import type { RunAgentTurnDeps, RunSubagentsInput } from "../../../runtime/runAgentTurn.ts";
 import type { TuiApp } from "../app.ts";
 import type { TuiRenderer } from "../renderer.ts";
@@ -7,6 +7,7 @@ export interface RunTuiOptions {
   readonly session: Session;
   readonly provider?: string;
   readonly saveModel?: (model: string) => Promise<void>;
+  readonly saveReasoning?: (reasoningEffort: ReasoningEffort) => Promise<void>;
   readonly contextWindowTokens: number;
   readonly maxIterations: number;
   readonly gitBranch?: string;
