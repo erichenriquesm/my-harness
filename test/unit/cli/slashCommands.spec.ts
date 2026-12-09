@@ -130,6 +130,20 @@ describe("slashCommands", () => {
     expect(session.reasoningEffort).toBe("high");
   });
 
+  it("persists a changed model through the configured callback", async () => {
+    const out = makeMemoryStdout();
+    const savedModels: string[] = [];
+    await handleSlashCommand("/model gpt-5.6-sol", {
+      session: makeSession(),
+      contextWindowTokens: 1000,
+      sessionStore: new FakeSessionStore(),
+      stdout: out.stream,
+      saveModel: async (model) => { savedModels.push(model); },
+    });
+
+    expect(savedModels).toEqual(["gpt-5.6-sol"]);
+  });
+
   it("filters slash commands live when typing /", async () => {
     expect(filterSlashCommands("/").length).toBeGreaterThanOrEqual(8);
     expect(filterSlashCommands("/m").map((c) => c.name)).toEqual(["/model", "/mode"]);

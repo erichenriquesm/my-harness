@@ -4,6 +4,7 @@ import { runTui } from "./tui/runner.ts";
 import { runConfigCommand } from "./configCommand.ts";
 import { parseCliArgs, writeCliHelp } from "./arguments.ts";
 import { createCliRuntime } from "./createCliRuntime.ts";
+import { saveUserConfig } from "../config/userConfigStore.ts";
 import type { RunCliOverrides } from "./types/index.ts";
 
 export async function runCli(argv: readonly string[], overrides: RunCliOverrides = {}): Promise<number> {
@@ -43,6 +44,7 @@ function runTuiSession(runtime: Awaited<ReturnType<typeof createCliRuntime>>): P
   return runTui({
     session: runtime.session,
     provider: runtime.config.provider,
+    saveModel: (model) => saveUserConfig({ model }, runtime.config.harnessHomeDir).then(() => undefined),
     contextWindowTokens: runtime.config.contextWindowTokens,
     maxIterations: runtime.config.maxIterations,
     gitBranch: runtime.gitBranch,
@@ -58,6 +60,7 @@ function runReplSession(runtime: Awaited<ReturnType<typeof createCliRuntime>>): 
   return runRepl({
     session: runtime.session,
     provider: runtime.config.provider,
+    saveModel: (model) => saveUserConfig({ model }, runtime.config.harnessHomeDir).then(() => undefined),
     contextWindowTokens: runtime.config.contextWindowTokens,
     maxIterations: runtime.config.maxIterations,
     gitBranch: runtime.gitBranch,

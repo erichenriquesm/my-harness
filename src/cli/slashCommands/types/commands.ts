@@ -9,6 +9,7 @@ export interface SlashCommandContext {
   readonly stdout: NodeJS.WriteStream;
   readonly ask?: (question: string) => Promise<string>;
   readonly modelChoices?: readonly string[];
+  readonly saveModel?: (model: string) => Promise<void>;
 }
 
 export interface SlashCommandResult {

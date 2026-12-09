@@ -6,6 +6,7 @@ import type { TuiRenderer } from "../renderer.ts";
 export interface RunTuiOptions {
   readonly session: Session;
   readonly provider?: string;
+  readonly saveModel?: (model: string) => Promise<void>;
   readonly contextWindowTokens: number;
   readonly maxIterations: number;
   readonly gitBranch?: string;

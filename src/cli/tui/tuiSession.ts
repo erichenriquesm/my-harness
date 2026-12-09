@@ -80,6 +80,7 @@ export class TuiSession {
     const result = await handleSlashCommand(prompt, {
       session: this.currentSession,
       provider: this.options.provider,
+      saveModel: this.options.saveModel,
       contextWindowTokens: this.options.contextWindowTokens,
       sessionStore: this.options.deps.sessionStore,
       stdout: this.app.slashStdout(),

@@ -5,6 +5,7 @@ import type { TerminalRenderer } from "../terminalRenderer.ts";
 export interface ReplOptions {
   readonly session: Session;
   readonly provider?: string;
+  readonly saveModel?: (model: string) => Promise<void>;
   readonly contextWindowTokens: number;
   readonly maxIterations: number;
   readonly gitBranch?: string;

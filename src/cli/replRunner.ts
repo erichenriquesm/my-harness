@@ -98,6 +98,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
       const slash = await handleSlashCommand(trimmed, {
         session: currentSession,
         provider: options.provider,
+        saveModel: options.saveModel,
         contextWindowTokens: options.contextWindowTokens,
         sessionStore: options.deps.sessionStore,
         stdout,

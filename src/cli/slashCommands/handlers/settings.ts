@@ -25,6 +25,7 @@ export async function handleModel(input: SlashCommandInput): Promise<SlashComman
     if (!picked) return { handled: true, session: context.session };
     model = picked;
   }
+  await context.saveModel?.(model);
   return saveSessionValue(input, { model }, `Model switched to: ${model}\n`);
 }
 

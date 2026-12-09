@@ -38,6 +38,7 @@ Separe **núcleo/runtime** de **integrações externas** (LLM, filesystem, shell
 - **Responsabilidade única:** cada módulo deve ter um motivo claro para mudar. Separe preparação, execução, persistência, apresentação e integração quando forem responsabilidades independentes, mantendo a coordenação do fluxo principal explícita e curta.
 - **Uma responsabilidade por método:** cada método deve executar uma tarefa coesa. Muitas regras condicionais ou loops aninhados indicam responsabilidades misturadas e pedem extração ou simplificação.
 - **Fluxo de leitura:** nomes de funções e tipos devem deixar claro o propósito de cada etapa sem exigir que a pessoa leitora percorra muitos arquivos. Extraia uma etapa quando isso melhorar a narrativa e a coesão; evite fragmentar uma sequência simples apenas para encurtar uma função.
+- **Loops e parsing de streams:** evite laços de leitura com `while (true)` que concentrem leitura, buffering, divisão em linhas, parsing e emissão de eventos no mesmo bloco. Prefira encerrar a iteração com guard clauses e extrair etapas coesas, como obter as próximas linhas, interpretar uma linha e finalizar um evento. Mantenha poucos níveis de indentação e blocos curtos; quando um loop exigir rolagem para entender o fluxo completo, divida-o em funções nomeadas sem esconder a sequência principal.
 
 ## 4. Convenções de Nomes
 
