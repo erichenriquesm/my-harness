@@ -5,6 +5,7 @@
 
 # Specs and SDD artifacts
 tasks/
+.architecture-wiki/
 
 # Dependencies and build/test outputs
 node_modules/

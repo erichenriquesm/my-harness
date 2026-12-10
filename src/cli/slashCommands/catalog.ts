@@ -48,6 +48,7 @@ export const SLASH_COMMANDS: readonly SlashCommandInfo[] = [
   { name: "/status", usage: "/status", description: "Show model, reasoning, tokens, and session info" },
   { name: "/sessions", usage: "/sessions", description: "List saved sessions for this repository" },
   { name: "/resume", usage: "/resume [session id]", description: "Resume a saved session (select if omitted)" },
+  { name: "/export", usage: "/export <path.md> [--session <id>]", description: "Export a session to Markdown (also accepts --session_id)" },
   { name: "/clear", usage: "/clear", description: "Clear conversation messages in current session" },
   { name: "/exit", usage: "/exit", description: "Exit REPL" },
 ];

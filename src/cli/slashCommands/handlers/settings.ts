@@ -45,7 +45,7 @@ export async function handleReasoning(input: SlashCommandInput): Promise<SlashCo
     reasoning = picked;
   }
   if (!VALID_REASONING.has(reasoning as ReasoningEffort)) {
-    context.stdout.write("Usage: /reasoning <off|low|medium|high|auto>\n");
+    context.stdout.write(`Invalid reasoning level "${reasoning}". Choose off, low, medium, high, or auto.\nUsage: /reasoning <level>\n`);
     return { handled: true, session: context.session };
   }
   await context.saveReasoning?.(reasoning as ReasoningEffort);
@@ -68,7 +68,7 @@ export async function handleMode(input: SlashCommandInput): Promise<SlashCommand
     mode = picked;
   }
   if (!VALID_PERMISSION_MODES.has(mode as PermissionMode)) {
-    context.stdout.write("Usage: /mode <ask|auto-edit|autonomous>\n");
+    context.stdout.write(`Invalid permission mode "${mode}". Choose ask, auto-edit, or autonomous.\nUsage: /mode <level>\n`);
     return { handled: true, session: context.session };
   }
   return saveSessionValue(input, { permissionMode: mode as PermissionMode }, `Permission mode set to: ${mode}\n`);

@@ -44,7 +44,8 @@ export async function handleAgents(input: SlashCommandInput): Promise<SlashComma
 
   const found = subagents.find((agent) => agent.id === target || agent.agentName === target);
   if (!found) {
-    context.stdout.write(`Subagent "${target}" not found.\n`);
+    const available = subagents.map((agent) => `${agent.id} (${agent.agentName})`).join(", ") || "none";
+    context.stdout.write(`Subagent "${target}" not found. Available subagents: ${available}. Use /agents to list them.\n`);
     return { handled: true, session: context.session };
   }
   const session = { ...context.session, activeAgentId: found.id };
@@ -78,7 +79,7 @@ export async function handleResume(input: SlashCommandInput): Promise<SlashComma
 
   const session = await context.sessionStore.findById(context.session.repoRoot, targetId);
   if (!session) {
-    context.stdout.write(`Session "${targetId}" not found.\n`);
+    context.stdout.write(`Session "${targetId}" was not found in repository ${context.session.repoRoot}. Use /sessions to list saved sessions.\n`);
     return { handled: true, session: context.session };
   }
   context.stdout.write(`Resumed session ${session.id} (${session.messages.length} msgs, model: ${session.model}).\n`);

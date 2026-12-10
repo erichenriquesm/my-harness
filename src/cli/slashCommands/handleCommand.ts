@@ -2,6 +2,7 @@ import { isLikelyFilePath } from "./catalog.ts";
 import { handleBack, handleClear, handleExit, handleHelp, handlePlan, handleStatus } from "./handlers/basic.ts";
 import { handleAgents, handleResume, handleSessions } from "./handlers/navigation.ts";
 import { handleMode, handleModel, handleReasoning } from "./handlers/settings.ts";
+import { handleExport } from "./handlers/export.ts";
 import type { SlashCommandContext, SlashCommandHandler, SlashCommandInput, SlashCommandResult } from "./types/index.ts";
 
 const COMMAND_HANDLERS: Partial<Record<string, SlashCommandHandler>> = {
@@ -16,6 +17,7 @@ const COMMAND_HANDLERS: Partial<Record<string, SlashCommandHandler>> = {
   "/agent": handleAgents,
   "/sessions": handleSessions,
   "/resume": handleResume,
+  "/export": handleExport,
   "/status": handleStatus,
   "/model": handleModel,
   "/reasoning": handleReasoning,
@@ -27,7 +29,7 @@ export async function handleSlashCommand(input: string, context: SlashCommandCon
   if (!command) return { handled: false, session: context.session };
   const handler = COMMAND_HANDLERS[command.command];
   if (handler) return await handler(command);
-  context.stdout.write(`Unknown command: ${command.command}. Type /help for available commands.\n`);
+  context.stdout.write(`Unknown command "${command.command}". Type /help to see available commands and their usage.\n`);
   return { handled: true, session: context.session };
 }
 

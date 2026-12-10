@@ -208,11 +208,12 @@ Ao rodar `harness` em um terminal interativo (TTY), a interface padrão é uma *
 | `/` | Mostra/atualiza as sugestões de comandos |
 | `↑` / `↓` | Histórico de prompts |
 | `PgUp` / `PgDn` | Rola o transcript — ou o rascunho, quando ele é maior que a área de entrada |
-| Mouse wheel | Rola o transcript — ou o rascunho, quando ele é maior que a área de entrada |
 | `Ctrl+C` | Interrompe o turno em execução, limpa um rascunho ou encerra quando a entrada já está vazia |
 | `Ctrl+D` | Sai quando a entrada está vazia |
 
 > `Shift+Enter` depende do terminal reportar a tecla de forma distinguível (protocolos CSI-u / `modifyOtherKeys`, suportados por Kitty, Ghostty, WezTerm, iTerm2 configurado etc.). Em terminais que enviam `Shift+Enter` igual a `Enter` (ex.: Terminal.app), as alternativas são `Alt/Option+Enter` e `\` + `Enter`.
+
+O mouse fica livre para selecionar e copiar texto do transcript. Use `PgUp` e `PgDn` para navegar pelo histórico.
 
 Ao encerrar, a TUI restaura o terminal e imprime o transcript no scrollback normal. Se o terminal não for um TTY, ou com `--no-tui` / `HARNESS_TUI=0`, o REPL clássico é usado automaticamente. O modo one-shot (com prompt na linha de comando) continua usando a saída linear.
 
