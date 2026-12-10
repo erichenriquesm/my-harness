@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { Writable } from "node:stream";
 import { filterSlashCommands, handleSlashCommand } from "../../../src/cli/slashCommands.ts";
 import type { Session } from "../../../src/core/types.ts";
@@ -29,6 +32,36 @@ function makeSession(): Session {
 }
 
 describe("slashCommands", () => {
+  it("exports the current session by default and a selected session by ID", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "harness-export-command-"));
+    const store = new FakeSessionStore();
+    const active = { ...makeSession(), repoRoot: root };
+    const previous = { ...active, id: "ses_old", messages: [{ id: "m2", role: "user" as const, content: "older", createdAt: "2026-12-05T20:00:00Z" }] };
+    await store.save(previous);
+    const out = makeMemoryStdout();
+    const context = { session: active, contextWindowTokens: 1000, sessionStore: store, stdout: out.stream };
+
+    const currentResult = await handleSlashCommand("/export current.md", context);
+    const selectedResult = await handleSlashCommand("/export previous.md --session ses_old", context);
+    expect(currentResult.session).toBe(active);
+    expect(selectedResult.session).toBe(active);
+    expect(await fs.readFile(path.join(root, "current.md"), "utf8")).toContain("Session ses_1");
+    expect(await fs.readFile(path.join(root, "previous.md"), "utf8")).toContain("older");
+    expect(out.getText()).toContain("may contain sensitive data");
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it("requires an export path and rejects unknown session IDs", async () => {
+    const out = makeMemoryStdout();
+    const context = { session: makeSession(), contextWindowTokens: 1000, sessionStore: new FakeSessionStore(), stdout: out.stream };
+    const missing = await handleSlashCommand("/export", context);
+    const unknown = await handleSlashCommand("/export out.md --session ses_missing", context);
+    expect(missing.session).toBe(context.session);
+    expect(unknown.session).toBe(context.session);
+    expect(out.getText()).toContain("Usage: /export");
+    expect(out.getText()).toContain("was not found");
+  });
+
   it("handles /help, /status, /plan, /sessions, /model, /reasoning, /clear, /exit", async () => {
     const store = new FakeSessionStore();
     let session = makeSession();
