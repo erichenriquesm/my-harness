@@ -39,8 +39,8 @@ export class Screen {
     this.stdin.resume();
 
     // Alternate buffer, hidden cursor, no autowrap, bracketed paste and the
-    // enhanced keyboard protocol used by the classic REPL input. Mouse wheel
-    // reporting uses SGR coordinates so trackpads can scroll the transcript.
+    // enhanced keyboard protocol used by the classic REPL input. Leave mouse
+    // reporting to the terminal so users can select and copy transcript text.
     this.stdout.write(ENTER_TUI_SCREEN);
     this.stdin.on("data", this.onData);
     this.stdout.on("resize", this.onResize);
