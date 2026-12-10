@@ -31,7 +31,7 @@ export async function selectFromList(input: SelectFromListInput): Promise<string
       const custom = (await ask("Enter model ID: ")).trim();
       return custom.length > 0 ? custom : null;
     }
-    stdout.write("Invalid selection.\n");
+    stdout.write(`Invalid selection "${answer}". Enter a number from 1 to ${maxChoice}, or press Enter to cancel.\n`);
     return null;
   }
 

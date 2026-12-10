@@ -29,7 +29,7 @@ export async function handleSlashCommand(input: string, context: SlashCommandCon
   if (!command) return { handled: false, session: context.session };
   const handler = COMMAND_HANDLERS[command.command];
   if (handler) return await handler(command);
-  context.stdout.write(`Unknown command: ${command.command}. Type /help for available commands.\n`);
+  context.stdout.write(`Unknown command "${command.command}". Type /help to see available commands and their usage.\n`);
   return { handled: true, session: context.session };
 }
 

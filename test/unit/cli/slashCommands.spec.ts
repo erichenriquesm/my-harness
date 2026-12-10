@@ -62,6 +62,22 @@ describe("slashCommands", () => {
     expect(out.getText()).toContain("was not found");
   });
 
+  it("explains invalid export arguments and accepts the session_id alias", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "harness-export-alias-"));
+    const active = { ...makeSession(), repoRoot: root };
+    const previous = { ...active, id: "ses_old" };
+    const store = new FakeSessionStore();
+    await store.save(previous);
+    const out = makeMemoryStdout();
+    const context = { session: active, contextWindowTokens: 1000, sessionStore: store, stdout: out.stream };
+
+    await handleSlashCommand("/export /tmp/export.md --bad-option x", context);
+    expect(out.getText()).toContain('Unrecognized or incomplete option "--bad-option"');
+    await handleSlashCommand("/export selected.md --session_id ses_old", context);
+    expect(await fs.readFile(path.join(root, "selected.md"), "utf8")).toContain("Session ses_old");
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
   it("handles /help, /status, /plan, /sessions, /model, /reasoning, /clear, /exit", async () => {
     const store = new FakeSessionStore();
     let session = makeSession();
