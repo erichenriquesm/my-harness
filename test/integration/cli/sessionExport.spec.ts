@@ -27,6 +27,21 @@ describe("writeSessionMarkdown", () => {
     expect(await fs.readFile(path.join(root, "current.md"), "utf8")).toContain("current conversation");
   });
 
+  it("TI-01: exports to an explicit absolute path and reports the destination", async () => {
+    const root = await makeTemporaryDirectory();
+    const destination = path.join(root, "absolute.md");
+    const stdout = makeCapturedStdout();
+    await handleSlashCommand(`/export ${destination}`, {
+      session: makeSession(root, "ses_active", "absolute content"),
+      contextWindowTokens: 1000,
+      sessionStore: new FakeSessionStore(),
+      stdout: stdout.stream,
+    });
+    expect(await fs.readFile(destination, "utf8")).toContain("absolute content");
+    expect(stdout.output()).toContain(destination);
+    expect(stdout.output()).toContain("may contain sensitive data");
+  });
+
   it("TI-04: exports a saved session ID without changing active session", async () => {
     const root = await makeTemporaryDirectory();
     const active = makeSession(root, "ses_active", "active content");
@@ -44,6 +59,22 @@ describe("writeSessionMarkdown", () => {
     expect(await fs.readFile(path.join(root, "saved.md"), "utf8")).not.toContain("active content");
   });
 
+  it("TI-04: refuses a saved session whose repository does not match", async () => {
+    const root = await makeTemporaryDirectory();
+    const otherRoot = await makeTemporaryDirectory();
+    const store = new FakeSessionStore();
+    store.sessions.set(`${root}::ses_foreign`, makeSession(otherRoot, "ses_foreign", "foreign content"));
+    const stdout = makeCapturedStdout();
+    const active = makeSession(root, "ses_active", "active content");
+
+    const result = await handleSlashCommand("/export foreign.md --session ses_foreign", {
+      session: active, contextWindowTokens: 1000, sessionStore: store, stdout: stdout.stream,
+    });
+    expect(result.session).toBe(active);
+    expect(stdout.output()).toContain("belongs to another repository");
+    expect(await fs.readdir(root)).toEqual([]);
+  });
+
   it("refuses to modify an existing destination", async () => {
     const root = await makeTemporaryDirectory();
     const destination = path.join(root, "existing.md");
@@ -54,13 +85,25 @@ describe("writeSessionMarkdown", () => {
     expect(await fs.readFile(destination, "utf8")).toBe("keep this");
   });
 
+  it("refuses to follow an existing symlink destination", async () => {
+    const root = await makeTemporaryDirectory();
+    const target = path.join(root, "target.md");
+    const link = path.join(root, "link.md");
+    await fs.writeFile(target, "keep this", "utf8");
+    await fs.symlink(target, link);
+
+    await expect(writeSessionMarkdown({ repoRoot: root, path: "link.md", markdown: "replace" }))
+      .rejects.toMatchObject({ code: "DESTINATION_EXISTS" });
+    expect(await fs.readFile(target, "utf8")).toBe("keep this");
+  });
+
   it("rejects invalid extensions and missing parent directories without creating files", async () => {
     const root = await makeTemporaryDirectory();
 
     await expect(writeSessionMarkdown({ repoRoot: root, path: "notes.txt", markdown: "content" }))
       .rejects.toBeInstanceOf(SessionExportError);
     await expect(writeSessionMarkdown({ repoRoot: root, path: "missing/notes.md", markdown: "content" }))
-      .rejects.toMatchObject({ code: "DESTINATION_UNAVAILABLE" });
+      .rejects.toMatchObject({ code: "DESTINATION_UNAVAILABLE", message: expect.stringContaining("directory does not exist") });
     expect(await fs.readdir(root)).toEqual([]);
   });
 
@@ -86,6 +129,12 @@ function makeSession(repoRoot: string, id: string, content: string): Session {
 
 function makeMemoryStdout(): NodeJS.WriteStream {
   return new Writable({ write(_chunk, _encoding, callback) { callback(); } }) as unknown as NodeJS.WriteStream;
+}
+
+function makeCapturedStdout(): { stream: NodeJS.WriteStream; output: () => string } {
+  const chunks: string[] = [];
+  const stream = new Writable({ write(chunk, _encoding, callback) { chunks.push(String(chunk)); callback(); } }) as unknown as NodeJS.WriteStream;
+  return { stream, output: () => chunks.join("") };
 }
 
 async function makeTemporaryDirectory(): Promise<string> {
