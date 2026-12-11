@@ -1,54 +1,34 @@
 ---
 name: executar-qa
-description: "QA — valide e estabilize uma funcionalidade implementada contra o PRD, a TechSpec e as tarefas: testes de unidade, de integração e E2E com a ferramenta de navegador disponível, acessibilidade, responsividade, correção dos bugs encontrados e um relatório final com evidências. Use quando o usuário pedir para executar QA. Não use para implementar novas tarefas nem para revisar o código (executar-review)."
-argument-hint: --prd nome-da-funcionalidade
+description: Valide e estabilize uma funcionalidade SDD contra spec.md, histórias, regras e casos de teste, com evidências de integração dos slices, correções de bugs e relatório de QA. Use quando o usuário pedir QA ou validação funcional da implementação.
 ---
 
-O argumento `--prd` identifica o slug da funcionalidade. Sem argumento, localize a pasta em `./tasks/prd-*/`. Leia o `AGENTS.md` do projeto. Em `tasks/prd-[slug]/`, leia `prd.md`, `techspec.md` e `tasks.md`; gere e mantenha o `qa.md` com os defeitos, as correções, os testes de regressão e as evidências. Salve todas as evidências da ferramenta de navegador em `tasks/prd-[slug]/evidences/`.
+Use `--spec [slug]` para selecionar `specs/[slug]/`. Sem argumento, identifique a funcionalidade no contexto; esclareça apenas ambiguidades relevantes. Leia `spec.md`, `user_stories.md`, `tests.md`, `DX.md` e `UIUX.md`. Mantenha `qa.md` na mesma pasta e evidências em `evidences/`. Registros de orquestração ajudam a localizar entregas, mas não comprovam aceitação.
 
-O QA só estará **APROVADO** quando todos os critérios de aceitação do PRD tiverem sido verificados e estiverem atendidos. Se encontrar bugs, corrija-os na causa raiz, crie testes de regressão e repita a validação. Para os fluxos de interface, use a ferramenta de navegador disponível no ambiente, como Playwright MCP, Vercel Agent Browser ou outra ferramenta equivalente.
+QA só está **APROVADO** quando todos os critérios aplicáveis ao escopo avaliado foram verificados e atendidos, com os casos de teste correspondentes passando. Não declare a funcionalidade inteira aprovada a partir de alguns slices: identifique o escopo do parecer e os critérios restantes. Casos necessários não executados tornam o parecer bloqueado; falhas observadas tornam o parecer reprovado. Uma área sem aplicação deve ter justificativa, não resultado de sucesso fictício.
 
-## Fluxo
+## Analisar e preparar
 
-1. **Analisar** — leia o `AGENTS.md`, todas as rules em `.agents/rules/`, o PRD, a TechSpec e cada arquivo de tarefa; monte um checklist com um item de verificação por critério de aceitação (`CA-*`) e associe os casos de teste correspondentes (`TU-*`, `TI-*` e `E2E-*`).
-   **Conclua quando:** houver um item de verificação e pelo menos um caso de teste associado a cada critério de aceitação do PRD.
+Leia o `AGENTS.md`, as rules existentes e as skills aplicáveis. Mapeie cada critério de `user_stories.md` aos casos de `tests.md`, aos contratos e ao slice correspondente. Verifique regras de negócio e fluxos alternativos. Se faltarem casos de um critério, detalhe-os em `tests.md` antes da validação, sem ampliar o comportamento especificado.
 
-2. **Preparar o ambiente** — suba os serviços necessários para a validação em um ambiente isolado da worktree. Use uma porta disponível na faixa `30**` (por exemplo, `3000–3099`) para o backend, uma porta disponível na faixa `51**` (por exemplo, `5100–5199`) para o frontend e uma faixa própria para cada banco ou serviço adicional. Verifique cada porta antes de iniciar o processo; se estiver ocupada, escolha outra dentro da faixa. Configure as URLs entre os serviços, registre as portas e os processos iniciados e abra a aplicação pela ferramenta de navegador disponível.
-   **Conclua quando:** os serviços necessários responderem, a página inicial estiver carregada e as URLs e portas usadas estiverem registradas.
+Prepare somente os serviços e os dados necessários. Isole o ambiente da worktree: verifique portas disponíveis em `3000–3099` para back-end e `5100–5199` para front-end, salvo restrição explícita do projeto; reserve uma faixa própria para serviços adicionais. Configure URLs e registre processos e recursos criados. Em APIs ou CLI, use o cliente apropriado; abra navegador somente quando houver interface visual.
 
-3. **Testar cada fluxo (E2E)** — para cada critério de aceitação com fluxo de interface, execute o caso E2E correspondente usando a ferramenta de navegador disponível e verifique o resultado esperado no estado da aplicação. Quando houver comportamento inesperado, investigue o estado da interface, as mensagens do console do navegador, as requisições e respostas da API e os logs do backend antes de registrar ou corrigir o bug. Capture uma evidência visual, salve-a em `tasks/prd-[slug]/evidences/`, marque o resultado como PASSOU ou FALHOU e registre cada falha no `qa.md`.
+## Verificar comportamento e integração
 
-   **Conclua quando:** todo critério de aceitação com fluxo de interface estiver marcado como PASSOU ou FALHOU, com evidência.
+Execute os casos unitários, de integração e E2E de `tests.md` e os comandos de validação e cobertura exigidos pelo projeto. Preserve restrições existentes quanto a serviços reais, credenciais e consumo. Registre os comandos, ambiente, revisão e resultados; não trate um teste ignorado como aprovado.
 
-4. **Executar casos de teste da TechSpec** — execute os casos de teste de unidade (`TU-*`) e de integração (`TI-*`) associados aos critérios de aceitação, quando aplicáveis, usando os comandos definidos no `AGENTS.md` e nas rules aplicáveis. Quando houver uma meta de cobertura definida pelo projeto, verifique-a usando os mecanismos disponíveis na stack e registre o resultado no `qa.md`. Registre também o resultado de cada caso no checklist e cada falha no `qa.md`.
-   **Conclua quando:** todos os casos de teste de unidade e de integração associados aos critérios tiverem sido executados ou estiverem explicitamente bloqueados.
+Nos testes de integração dos slices, verifique produtores e consumidores reais contra os contratos compartilhados. Mocks compatíveis servem ao desenvolvimento paralelo, mas não comprovam que as frentes foram integradas. Confira autenticação, autorização, erros, dados parciais, isolamento e recuperação conforme a especificação. Exercite também os exemplos de DX aplicáveis.
 
-5. **Verificar acessibilidade** — em cada tela, use a ferramenta de navegador disponível para testar a navegação por teclado e verificar rótulos e semântica:
-   - [ ] Navegação por teclado (Tab, Enter, Esc)
-   - [ ] Elementos interativos com rótulos descritivos
-   - [ ] Imagens com texto alternativo (`alt`) apropriado
-   - [ ] Contraste de cores adequado
-   - [ ] Formulários com rótulos associados aos campos
-   - [ ] Mensagens de erro claras e acessíveis
-   - [ ] Fontes com tamanho apropriado
+Nos fluxos visuais definidos em `UIUX.md`, use a ferramenta de navegador disponível e verifique estados, navegação por teclado, foco, rótulos, semântica, contraste, mensagens de erro e responsividade nos tamanhos especificados. Investigue console, rede e logs quando houver comportamento inesperado. Capture evidências por critério, protegendo segredos e dados pessoais.
 
-   **Conclua quando:** cada item tiver sido verificado em cada tela.
+## Corrigir e revalidar
 
-6. **Verificar visual e responsividade** — capture as telas principais, salve-as em `tasks/prd-[slug]/evidences/`, cubra os estados (vazio, com dados e erro) e os principais pontos de quebra (breakpoints), e documente as inconsistências.
-   **Conclua quando:** os principais estados e pontos de quebra estiverem capturados e as inconsistências, documentadas.
+Corrija bugs na causa raiz dentro do escopo autorizado; acrescente regressões significativas e repita os casos afetados e suas integrações. Atualize o catálogo em `tests.md` quando incluir um caso novo. Se a solução exigir mudar produto, contrato incompatível ou escopo, registre o bloqueio e peça a decisão necessária, continuando verificações independentes.
 
-7. **Corrigir os bugs encontrados** — para cada bug registrado no `qa.md`:
-   - localize e corrija a causa raiz, sem mascarar o sintoma;
-   - crie um teste de regressão que falhe sem a correção;
-   - registre no `qa.md` o status, a correção aplicada e o teste criado;
-   - se a correção exigir alteração do PRD, da TechSpec ou do escopo, pare e solicite uma decisão ao usuário.
+Não altere critérios para fazer uma implementação divergente parecer correta. Encerre a validação com falhas ou bloqueios explícitos quando não puder resolvê-los no escopo disponível.
 
-   **Conclua quando:** cada bug registrado no `qa.md` tiver uma correção e um teste de regressão, ou estiver explicitamente bloqueado por uma decisão do usuário.
+## Reportar e limpar
 
-8. **Revalidar** — repita os fluxos que falharam, execute os testes de regressão e verifique novamente os critérios de aceitação afetados. Se alguma validação falhar, volte ao passo 7.
-   **Conclua quando:** todos os critérios de aceitação estiverem marcados como PASSOU, sem bugs não resolvidos.
+Leia [o template de QA](references/TEMPLATE.md) e gere `qa.md` com rastreabilidade por critério e slice, bugs, correções, regressões, evidências e parecer. Diferencie resultado atual de evidência histórica. Não crie arquivos de tarefas nem marque subtarefas como concluídas.
 
-9. **Reportar** — gere o `qa.md` seguindo `./references/TEMPLATE.md` desta skill, incluindo os bugs corrigidos, os testes de regressão e as evidências finais.
-   **Conclua quando:** o `qa.md` estiver gerado conforme o template e atualizado com os resultados finais.
-
-10. **Encerrar o ambiente** — desligue todos os serviços iniciados por esta execução, encerre os processos de forma graciosa e confirme que as portas, bancos temporários, containers e demais recursos foram liberados. Não encerre processos pertencentes a outra worktree ou ao usuário. Faça essa limpeza também se o QA for interrompido, bloqueado ou reprovado.
+Ao concluir, falhar ou interromper, encerre graciosamente apenas os serviços e recursos iniciados por esta execução e confirme a liberação de portas e bancos temporários. Informe o parecer, o escopo validado e as pendências.
