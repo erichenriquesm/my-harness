@@ -1,41 +1,45 @@
 # Relatório de revisão de código — [Nome da funcionalidade]
 
-## Resumo
-- Data: [data]
-- Branch: [branch]
-- Status: APROVADO / APROVADO COM RESSALVAS / REPROVADO
+## Contexto e parecer
 
-## Conformidade com regras
-| Regra | Status | Observações |
-|------|--------|-------------|
-| [regra] | OK/NOK | [observações] |
+- Data, branch e revisão: [identificadores].
+- Escopo avaliado: [alterações e slices].
+- Versão da especificação e contratos: [referências].
+- Parecer: [APROVADO / APROVADO COM RESSALVAS / REPROVADO / BLOQUEADO].
 
-## Aderência à TechSpec
-| Decisão Técnica | Implementado | Observações |
-|-----------------|--------------|-------------|
-| [decisão] | SIM/NÃO | [obs] |
+## Conformidade com as regras
 
-## Tarefas verificadas
-| Tarefa | Status | Observações |
-|------|--------|-------------|
-| [tarefa] | COMPLETA/INCOMPLETA | [observações] |
+| Regra e origem | Resultado | Evidência ou desvio |
+| --- | --- | --- |
+| [regra do AGENTS.md/rules] | [conforme/violação/bloqueado] | [arquivo e linha] |
 
-## Testes
-- Total de testes: [X]
-- Passando: [Y]
-- Falhando: [Z]
-- Cobertura: [valor, meta ou NÃO APLICÁVEL]
+## Aderência à especificação
 
-## Problemas encontrados
-| Severidade | Arquivo | Linha | Descrição | Sugestão |
-|------------|---------|-------|-----------|----------|
-| Alta/Média/Baixa | [arquivo] | [linha] | [descrição] | [correção] |
+| Decisão, componente ou contrato | Código avaliado | Resultado | Justificativa |
+| --- | --- | --- | --- |
+| [referência ao spec.md] | [arquivo e linha] | [conforme/divergente/não verificado] | [evidência ou impacto] |
 
-## Pontos positivos
-- [Pontos positivos identificados]
+## Slices e integração
 
-## Recomendações
-- [Recomendações de melhoria]
+| Slice | Requisitos/critérios | Frentes e contratos conferidos | Evidência de integração | Lacunas |
+| --- | --- | --- | --- | --- |
+| [SL-*] | [RF-*/CA-*] | [componentes/CT-* e versão] | [casos e resultados] | [pendências ou nenhuma] |
 
-## Conclusão
-[Parecer final da revisão]
+## Testes e validações
+
+| Caso ou validação | Comando | Resultado | Evidência ou limitação |
+| --- | --- | --- | --- |
+| [TU-*/TI-*/E2E-*/build/tipos] | [comando real] | [passou/falhou/não executado/não aplicável] | [saída ou motivo] |
+
+- Cobertura: [valor, meta e comando ou não aplicável com motivo].
+- Exemplos de DX e fluxos de UI/UX: [aderência conferida ou limites].
+
+## Achados e correções
+
+| Severidade | Arquivo e linha | Problema e impacto | Correção ou recomendação | Revalidação |
+| --- | --- | --- | --- | --- |
+| [alta/média/baixa] | [local] | [descrição objetiva] | [ação aplicada ou pendente] | [caso/comando e resultado] |
+
+## Pendências e encerramento
+
+[Justificativa do parecer, bloqueios e recomendações não bloqueantes. Limites do escopo e da evidência, incluindo verificações não executadas. Registre a limpeza dos recursos criados.]

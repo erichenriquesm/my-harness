@@ -1,38 +1,43 @@
 # Relatório de QA — [Nome da funcionalidade]
 
-As evidências da ferramenta de navegador devem estar salvas em `tasks/prd-[slug]/evidences/`.
+## Contexto e parecer
 
-## Resumo
-- Data: [data]
-- Status: APROVADO / REPROVADO / BLOQUEADO
-- Total de critérios de aceitação: [X]
-- Critérios de aceitação atendidos: [Y]
-- Bugs encontrados: [Z]
+- Data e revisão: [data, branch/commit].
+- Escopo: [funcionalidade inteira ou slices e critérios específicos].
+- Contratos: [IDs e versões].
+- Ambiente: [URLs/portas, dados e dependências reais ou simuladas, sem segredos].
+- Parecer: [APROVADO / REPROVADO / BLOQUEADO].
+- Critérios: [total no escopo, atendidos, falhos e bloqueados].
 
-## Critérios de aceitação verificados
-| ID | Critério de aceitação | Casos de teste | Status | Evidência |
-|----|-----------------------|----------------|--------|-----------|
-| CA-01 | [descrição] | [TU-01, TI-01, E2E-01] | PASSOU/FALHOU | [captura de tela] |
+## Critérios e integração dos slices
 
-## Testes E2E executados
-| ID | Fluxo | Resultado | Observações |
-|----|-------|-----------|-------------|
-| E2E-01 | [fluxo] | PASSOU/FALHOU | [obs] |
+| Critério | Slice | Casos | Resultado | Evidência |
+| --- | --- | --- | --- | --- |
+| [CA-*] | [SL-*] | [TU-*, TI-*, E2E-*] | [PASSOU/FALHOU/BLOQUEADO] | [link em evidences/ ou saída de comando] |
 
-## Testes automatizados e cobertura
-| Camada | ID | Resultado | Validação/comando | Observações |
-|--------|----|-----------|-------------------|------------|
-| Unidade/Integração | TU-01/TI-01 | PASSOU/FALHOU/NÃO APLICÁVEL | [definido no AGENTS.md] | [obs] |
+| Slice/contrato | Frentes integradas | Integração real ou simulada | Resultado e limitação |
+| --- | --- | --- | --- |
+| [SL-*/CT-*] | [produtor/consumidor] | [como foi verificado] | [resultado] |
 
-- Cobertura: [valor, meta ou NÃO APLICÁVEL]
+## Casos executados e cobertura
 
-## Acessibilidade
-- [checklist de a11y]
+| Caso/camada | Comando ou procedimento | Resultado | Evidência e limitações |
+| --- | --- | --- | --- |
+| [TU-*/TI-*/E2E-*] | [comando real ou referência a tests.md] | [PASSOU/FALHOU/NÃO EXECUTADO/NÃO APLICÁVEL] | [saída/captura/motivo] |
 
-## Bugs encontrados e corrigidos
-| ID | Descrição | Severidade | Status | Correção | Teste de regressão | Evidência |
-|----|-----------|------------|--------|----------|--------------------|-----------|
-| BUG-01 | [descrição] | Alta/Média/Baixa | Corrigido/Bloqueado | [correção ou motivo do bloqueio] | [teste] | [link da evidência] |
+- Cobertura: [valor, meta aplicável, comando e resultado ou não aplicável com justificativa].
+- Casos necessários não executados: [IDs e bloqueios; se não houver, declare isso].
 
-## Conclusão
-[Parecer final do QA]
+## Experiência de uso e DX
+
+[Resultados dos fluxos de UIUX.md, estados, acessibilidade, responsividade e exemplos de DX.md aplicáveis. Inclua links para evidências e justifique áreas não aplicáveis.]
+
+## Bugs, correções e regressões
+
+| ID | Critério/slice | Descrição e severidade | Situação | Correção | Regressão | Evidência |
+| --- | --- | --- | --- | --- | --- | --- |
+| BUG-[id] | [CA-*/SL-*] | [problema] | [corrigido/aberto/bloqueado] | [arquivo e mudança] | [caso em tests.md e resultado] | [link] |
+
+## Pendências e encerramento
+
+[Limites do parecer, decisões necessárias e critérios fora do escopo. Registre a limpeza dos recursos criados. Uma validação parcial não aprova o restante da funcionalidade.]

@@ -1,47 +1,37 @@
 ---
 name: executar-review
-description: Revisão de código — revise e estabilize o código de uma funcionalidade quanto à conformidade com as regras do projeto, à aderência à TechSpec e às tarefas e aos testes, com relatório final e veredito. Use quando o usuário pedir para revisar código, executar uma revisão de código, validar a conformidade com as regras ou corrigir problemas encontrados durante a revisão. Não use para validar o comportamento em QA (executar-qa) nem para implementar novas tarefas.
-argument-hint: --prd nome-da-funcionalidade
+description: Revise e estabilize a implementação de uma funcionalidade SDD quanto às regras do projeto, spec.md, contratos compartilhados e integração dos slices, com testes e relatório de código. Use quando o usuário pedir revisão de código ou verificação de aderência técnica à especificação.
 ---
 
-O argumento `--prd` identifica o slug da funcionalidade. Sem argumento, localize a pasta em `./tasks/prd-*/`. Leia o `AGENTS.md` do projeto. Em `tasks/prd-[slug]/`, leia `techspec.md` e `tasks.md`; consulte `prd.md` somente quando necessário para esclarecer um requisito. Gere o `codereview.md` na mesma pasta.
+Use `--spec [slug]` para selecionar `specs/[slug]/`. Sem argumento, identifique a funcionalidade no contexto; esclareça apenas ambiguidades relevantes. Leia os cinco documentos para entender produto, arquitetura, comportamento, testes e experiências esperadas. Grave `codereview.md` na mesma pasta. Use `orchestration.md`, quando existente, apenas como registro de coordenação e evidências a conferir.
 
-Confira as regras do projeto e a TechSpec antes de apontar qualquer problema. Execute os testes e as validações exigidos no `AGENTS.md` antes de registrar o veredito; a revisão só poderá ser **APROVADA** quando todos os testes aplicáveis passarem.
+## Definir o escopo
 
-## Fluxo
+Leia o `AGENTS.md`, as rules existentes e as skills aplicáveis. Identifique alterações e slices incluídos no pedido e registre branch/revisão. Compare as mudanças com os contratos e decisões da parte 2 de `spec.md`, os critérios de `user_stories.md`, os casos de `tests.md` e as interfaces descritas em DX e UI/UX. Não use uma lista de tarefas como definição de completude.
 
-1. **Analisar** — leia o `AGENTS.md`, todas as rules em `.agents/rules/`, a TechSpec (arquitetura esperada) e as tarefas (escopo implementado). Carregue somente as skills aplicáveis do projeto em `.agents/skills/`.
-   **Conclua quando:** a arquitetura esperada, o escopo, as rules e as skills aplicáveis estiverem claros.
+## Revisar conformidade e integração
 
-2. **Conformidade com as regras** — confira cada mudança contra as regras aplicáveis do projeto em `.agents/rules/`. Registre cada violação e a regra correspondente.
-   **Conclua quando:** cada mudança tiver sido conferida contra as regras aplicáveis.
+Confira as regras aplicáveis e registre cada violação com sua origem e o trecho afetado. Verifique componentes, modelos de dados, persistência, integrações, erros, segurança e observabilidade segundo a especificação e as versões instaladas.
 
-3. **Aderência à TechSpec** — compare a implementação com o especificado:
-   - [ ] Arquitetura conforme especificado
-   - [ ] Componentes, interfaces e contratos conforme definidos
-   - [ ] Modelos de dados conforme documentados
-   - [ ] Endpoints/APIs e integrações, quando aplicáveis, conforme especificados
+Para cada slice avaliado, confira se o comportamento está representado no código, se os requisitos e critérios estão rastreados e se os testes aplicáveis existem. Verifique a compatibilidade de produtores, consumidores, mocks e fixtures com o contrato e sua versão. Dê atenção a arquivos compartilhados, pontos de composição e alterações incompatíveis introduzidas por frentes diferentes. Uma frente isolada ou funcionando apenas com mocks não comprova a integração do slice.
 
-   **Conclua quando:** cada decisão da TechSpec tiver sido confirmada como implementada ou registrada como desvio justificado.
+Confira se exemplos de DX e fluxos de UI/UX permanecem compatíveis com a implementação, sem duplicar a validação funcional detalhada do QA. Ausência de uma interface que não faz parte do escopo não é defeito.
 
-4. **Completude das tarefas** — para cada tarefa marcada como completa, verifique se o código foi implementado, os critérios de aceitação relacionados estão rastreados, as subtarefas foram concluídas e os testes da tarefa estão presentes. A validação funcional dos critérios continua sendo responsabilidade do QA.
-   **Conclua quando:** cada tarefa marcada como completa atender aos quatro pontos.
+## Validar, corrigir e revalidar
 
-5. **Testes** — leia os comandos de teste, validação, build e cobertura definidos no `AGENTS.md` e execute os comandos aplicáveis dentro de cada aplicativo afetado. Se algum comando exigir a aplicação em execução, prepare um ambiente isolado para a worktree: use uma porta disponível na faixa `30**` (por exemplo, `3000–3099`) para o backend, uma porta disponível na faixa `51**` (por exemplo, `5100–5199`) para o frontend e uma faixa própria para cada banco ou serviço adicional. Verifique cada porta antes de iniciar o processo; se estiver ocupada, escolha outra dentro da faixa. Configure as URLs entre os serviços, registre as portas e os processos iniciados e não presuma comandos ou ferramentas que não estejam definidos no projeto.
-   **Conclua quando:** todos os comandos aplicáveis definidos no `AGENTS.md` tiverem sido executados, com testes passando e a cobertura mínima respeitada quando aplicável.
+Execute os comandos de teste, validação, build e cobertura aplicáveis definidos no projeto, incluindo casos dos contratos e slices afetados. Não presuma ferramentas ou comandos inexistentes. Respeite restrições sobre provedores reais e consumo. Registre comandos, resultados, testes ignorados e bloqueios.
 
-6. **Corrigir e revalidar** — para cada problema encontrado:
-   - corrija a causa raiz e ajuste ou crie os testes necessários;
-   - se a correção exigir alteração do PRD, da TechSpec ou do escopo, registre o problema como bloqueador e solicite uma decisão ao usuário;
-   - execute novamente os testes e repita as verificações relevantes.
+Se precisar executar serviços, isole a worktree usando portas disponíveis em `3000–3099` para back-end e `5100–5199` para front-end, salvo restrição explícita do projeto, e uma faixa própria para serviços adicionais. Verifique as portas, configure URLs e registre recursos criados.
 
-   **Conclua quando:** não houver problemas bloqueadores e os testes e as verificações relevantes tiverem sido executados novamente.
+Corrija causas raiz no escopo da revisão e repita as verificações afetadas. Crie regressões quando o defeito justificar e mantenha `tests.md` coerente. Se a correção exigir mudar produto, contrato incompatível ou escopo, registre o bloqueio e solicite decisão, sem paralisar a revisão independente. Não reescreva a especificação apenas para legitimar uma divergência.
 
-7. **Reportar** — gere o `codereview.md` seguindo `./references/TEMPLATE.md` desta skill, com o veredito:
-   - **APROVADO** — critérios atendidos, testes passando, código conforme as regras e a TechSpec.
-   - **APROVADO COM RESSALVAS** — principais critérios atendidos; melhorias recomendadas, mas não bloqueantes.
-   - **REPROVADO** — testes falhando, violação grave de padrão, falta de aderência à TechSpec ou problema de segurança.
+## Emitir parecer e limpar
 
-   **Conclua quando:** o `codereview.md` estiver salvo conforme o template, com o veredito registrado.
+Leia [o template de revisão](references/TEMPLATE.md) e gere `codereview.md` com achados, localização, impacto, correções, aderência técnica e evidências por slice. Use:
 
-8. **Encerrar o ambiente** — desligue todos os serviços iniciados por esta execução, encerre os processos de forma graciosa e confirme que as portas, bancos temporários, containers e demais recursos foram liberados. Não encerre processos pertencentes a outra worktree ou ao usuário. Faça essa limpeza também se a revisão for interrompida, bloqueada ou reprovada.
+- **APROVADO**: escopo avaliado conforme a spec e as rules, sem problemas pendentes e com todas as verificações aplicáveis passando.
+- **APROVADO COM RESSALVAS**: verificações aplicáveis passando e apenas recomendações não bloqueantes, com impacto explícito.
+- **REPROVADO**: falha de teste ou problema bloqueante de implementação, contrato, segurança ou conformidade.
+- **BLOQUEADO**: faltam condições ou decisões para concluir verificações necessárias, sem atribuir sucesso ao que não foi executado. Se já houver falha comprovada, registre também a reprovação correspondente.
+
+Limite o parecer aos slices e à revisão efetivamente avaliados. Não gere tarefas de implementação. Ao concluir, falhar ou interromper, encerre graciosamente apenas serviços e recursos iniciados por esta execução e confirme a liberação das portas. Informe o parecer, as correções e as limitações.
