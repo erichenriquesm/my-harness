@@ -1,8 +1,9 @@
 import { parseKeyTokens } from "./keySequenceParser.ts";
 import type { KeyToken } from "./types/index.ts";
-import { ANSI_COMPLETE_SS3_SEQUENCE, ANSI_INCOMPLETE_CSI_SEQUENCE, BRACKETED_PASTE_END, BRACKETED_PASTE_START, ESC } from "../terminalSequences.ts";
+import { ANSI_COMPLETE_SS3_SEQUENCE, ANSI_INCOMPLETE_CSI_SEQUENCE, ANSI_SGR_MOUSE_EVENT, BRACKETED_PASTE_END, BRACKETED_PASTE_START, ESC } from "../terminalSequences.ts";
 
 const LARGE_CHUNK = 64;
+const MOUSE_REPORTS = new RegExp(ANSI_SGR_MOUSE_EVENT.source, "g");
 
 function normalizePaste(text: string): string {
   return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
@@ -22,14 +23,16 @@ function incompleteEscapeLength(text: string): number {
   return tail.length;
 }
 
-/**
- * A chunk with CRLF or a large run of text containing line breaks is a paste,
- * not interactive typing. Treating it as text (instead of an Enter key) avoids
- * accidentally submitting a multi-line paste to the model.
- */
-function looksLikeRawPaste(chunk: string): boolean {
-  if (chunk.includes("\r\n")) return true;
-  return chunk.length >= LARGE_CHUNK && (chunk.includes("\n") || chunk.includes("\r"));
+function parseUnframedInput(chunk: string): KeyToken[] {
+  if (!chunk.includes("\r") && !chunk.includes("\n")) return parseKeyTokens(chunk);
+
+  // Count only keyboard input when applying the paste heuristic. Mouse reports
+  // can share a read with a paste or with a single Enter keypress.
+  const keyboard = chunk.replace(MOUSE_REPORTS, "");
+  if (keyboard.includes("\r\n") || (keyboard.length >= LARGE_CHUNK && /[\r\n]/.test(keyboard))) {
+    return [{ type: "text", text: normalizePaste(keyboard) }];
+  }
+  return parseKeyTokens(chunk);
 }
 
 /**
@@ -75,16 +78,11 @@ export class KeyDecoder {
 
       const start = rest.indexOf(BRACKETED_PASTE_START);
       if (start === -1) {
-        if (looksLikeRawPaste(rest)) {
-          const pasted = normalizePaste(rest);
-          if (pasted.length > 0) tokens.push({ type: "text", text: pasted });
-        } else {
-          tokens.push(...parseKeyTokens(rest));
-        }
+        tokens.push(...parseUnframedInput(rest));
         return tokens;
       }
 
-      if (start > 0) tokens.push(...parseKeyTokens(rest.slice(0, start)));
+      if (start > 0) tokens.push(...parseUnframedInput(rest.slice(0, start)));
 
       const after = rest.slice(start + BRACKETED_PASTE_START.length);
       const end = after.indexOf(BRACKETED_PASTE_END);

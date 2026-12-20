@@ -77,6 +77,27 @@ describe("replInput", () => {
     expect(parseKeyTokens(KEY_MOUSE_WHEEL_DOWN)).toEqual([{ type: "scrollDown" }]);
   });
 
+  it("handles a burst of mouse reports and Enter from the same terminal read", () => {
+    const decoder = new KeyDecoder();
+    const wheelSteps = 8;
+
+    const tokens = decoder.push(`${CSI}<0;10;5M${KEY_MOUSE_WHEEL_UP.repeat(wheelSteps)}\r`);
+
+    expect(tokens).toEqual([
+      ...Array.from({ length: wheelSteps }, () => ({ type: "scrollUp" as const })),
+      { type: "submit" },
+    ]);
+  });
+
+  it("keeps unbracketed multiline paste as text when a wheel report shares the read", () => {
+    const decoder = new KeyDecoder();
+    const firstLine = "pasted text ".repeat(6);
+
+    expect(decoder.push(`${firstLine}${KEY_MOUSE_WHEEL_UP}\rsecond line`)).toEqual([
+      { type: "text", text: `${firstLine}\nsecond line` },
+    ]);
+  });
+
   it("computes visual cursor layout across multiline and wrapped lines", () => {
     // "> hello\n  world" with cursor at end (13)
     const layout = computeVisualLayout({

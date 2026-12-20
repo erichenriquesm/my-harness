@@ -213,7 +213,7 @@ Ao rodar `harness` em um terminal interativo (TTY), a interface padrão é uma *
 
 > `Shift+Enter` depende do terminal reportar a tecla de forma distinguível (protocolos CSI-u / `modifyOtherKeys`, suportados por Kitty, Ghostty, WezTerm, iTerm2 configurado etc.). Em terminais que enviam `Shift+Enter` igual a `Enter` (ex.: Terminal.app), as alternativas são `Alt/Option+Enter` e `\` + `Enter`.
 
-O mouse fica livre para selecionar e copiar texto do transcript. Use `PgUp` e `PgDn` para navegar pelo histórico.
+A roda do mouse e o trackpad rolam o transcript em terminais com suporte a eventos de mouse. Para selecionar e copiar texto, use o modificador de seleção do terminal. No Terminal do macOS, segure `Fn` ao arrastar.
 
 Ao encerrar, a TUI restaura o terminal e imprime o transcript no scrollback normal. Se o terminal não for um TTY, ou com `--no-tui` / `HARNESS_TUI=0`, o REPL clássico é usado automaticamente. O modo one-shot (com prompt na linha de comando) continua usando a saída linear.
 
@@ -259,6 +259,7 @@ Ao encerrar, a TUI restaura o terminal e imprime o transcript no scrollback norm
   - **`auto-edit`:** edições dentro do repositório rodam automaticamente; comandos de shell e ações sensíveis pedem confirmação.
   - **`autonomous`:** leitura, edições locais e comandos locais seguros rodam automaticamente; apenas ações destrutivas/remotas pedem confirmação.
 - **Confirmação em todos os modos.** As operações reconhecidas pela política como sensíveis, incluindo `git push`, exigem confirmação. As ferramentas de arquivo também passam por verificação de caminho. Sem interação, o runtime recusa chamadas que dependem de aprovação. A política é uma camada de controle da aplicação. Comandos autorizados executam com as permissões do processo local. [Política de permissões](src/core/permissionPolicy.ts)
+- **Abertura de arquivos.** `readFile` e `writeFile` validam o caminho dentro do workspace. No Linux e no macOS, também abrem os arquivos por descritores de diretório. No Windows, a validação depende de o caminho permanecer estável entre a checagem e a abertura.
 - **Sessões e auditoria.** Os arquivos locais ficam em `~/.harness/sessions/` e `~/.harness/logs/`. A redação de segredos é aplicada ao resumo dos eventos de auditoria. [Auditoria](src/storage/jsonlAuditLogger.ts)
 
 ## Testes

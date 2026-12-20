@@ -6,7 +6,7 @@ const DEFAULT_IGNORED = new Set([".git", "node_modules", ".DS_Store"]);
 
 export async function loadIgnoredPatterns(repoRoot: string): Promise<readonly string[]> {
   try {
-    const raw = await fs.readFile(path.join(repoRoot, ".gitignore"), "utf8");
+    const raw = await fs.readFile(resolveWorkspacePath(repoRoot, ".gitignore"), "utf8");
     return raw
       .split(/\r?\n/)
       .map((line) => line.trim())

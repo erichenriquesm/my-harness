@@ -83,6 +83,48 @@ describe("TI-01 / TI-02: local workspace tools", () => {
     expect(await fs.readFile(path.join(repo, "src/app.ts"), "utf8")).toContain("const x = 42;");
   });
 
+  it("uses the normal creation mode even when overwriting is enabled", async () => {
+    const repoRoot = await makeTempDir();
+    const writer = new WriteFileTool();
+    const reference = path.join(repoRoot, "reference.txt");
+    const target = path.join(repoRoot, "new.txt");
+    await fs.writeFile(reference, "reference");
+
+    const result = await writer.execute({ path: "new.txt", content: "first", overwrite: true }, { repoRoot });
+
+    expect(result.output).toBe("Created new.txt");
+    expect((await fs.stat(target)).mode & 0o777).toBe((await fs.stat(reference)).mode & 0o777);
+    expect(await fs.readFile(target, "utf8")).toBe("first");
+  });
+
+  it("keeps an existing file unless overwrite is set and returns the replacement diff", async () => {
+    const repoRoot = await makeTempDir();
+    const writer = new WriteFileTool();
+    const target = path.join(repoRoot, "existing.txt");
+    await fs.writeFile(target, "original");
+
+    const rejected = await writer.execute({ path: "existing.txt", content: "changed" }, { repoRoot });
+    expect(rejected.ok).toBe(false);
+    expect(await fs.readFile(target, "utf8")).toBe("original");
+
+    const changed = await writer.execute({ path: "existing.txt", content: "changed", overwrite: true }, { repoRoot });
+    expect(changed.output).toBe("Overwrote existing.txt");
+    expect(changed.diff).toContain("-original\n+changed");
+    expect(await fs.readFile(target, "utf8")).toBe("changed");
+  });
+
+  it("limits excerpts by UTF-8 bytes and can resume after a long line", async () => {
+    const repoRoot = await makeTempDir();
+    const reader = new ReadFileTool();
+    await fs.writeFile(path.join(repoRoot, "multiline.txt"), `first\n${"é".repeat(20_000)}\nlast\n`);
+
+    const excerpt = await reader.execute({ path: "multiline.txt" }, { repoRoot });
+    expect(excerpt.output).toStartWith("1: first\n... [truncated.");
+
+    const lastLine = await reader.execute({ path: "multiline.txt", startLine: 3, endLine: 3 }, { repoRoot });
+    expect(lastLine.output).toBe("3: last");
+  });
+
   it("TI-02: runCommand captures output, enforces timeout, aborts via AbortSignal, and truncates > 16KB", async () => {
     const repo = await makeTempDir();
     const cmdTool = new RunCommandTool(5000);

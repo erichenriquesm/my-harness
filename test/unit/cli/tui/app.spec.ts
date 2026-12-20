@@ -1,4 +1,4 @@
-import { BRACKETED_PASTE_START, BRACKETED_PASTE_END, KEY_PAGE_UP, KEY_SHIFT_ENTER_CSI_U, CONTROL_INTERRUPT } from "../../../../src/cli/terminalSequences.ts";
+import { BRACKETED_PASTE_START, BRACKETED_PASTE_END, KEY_PAGE_UP, KEY_SHIFT_ENTER_CSI_U, CONTROL_INTERRUPT, CSI, KEY_MOUSE_WHEEL_UP, KEY_MOUSE_WHEEL_DOWN } from "../../../../src/cli/terminalSequences.ts";
 import { describe, expect, it } from "bun:test";
 import { PassThrough, Writable } from "node:stream";
 import { TuiApp } from "../../../../src/cli/tui/app.ts";
@@ -40,6 +40,33 @@ async function tick(): Promise<void> {
 }
 
 describe("TUI app input", () => {
+  it("routes wheel reports to the transcript and resets mouse reporting on exit", () => {
+    const { stdin, stdout, output } = makeStreams();
+    const app = new TuiApp({ stdin, stdout, useColor: false, status: STATUS });
+    for (let line = 1; line <= 40; line++) app.transcript.addLine(`Transcript line ${line}.`);
+    app.start();
+
+    try {
+      expect(output()).toContain(`${CSI}?1006h${CSI}?1000h`);
+      expect(output()).toContain("Transcript line 40.");
+
+      stdin.write(KEY_MOUSE_WHEEL_UP.repeat(20));
+      const atTop = output().length;
+      stdin.write(KEY_MOUSE_WHEEL_UP);
+      expect(output().slice(atTop)).toContain("Transcript line 1.");
+
+      const beforeDown = output().length;
+      stdin.write(KEY_MOUSE_WHEEL_DOWN);
+      const afterDown = output().slice(beforeDown);
+      expect(afterDown).toContain("Transcript line 4.");
+      expect(afterDown).not.toContain("Transcript line 1.");
+    } finally {
+      app.stop({ printTranscript: false });
+    }
+
+    expect(output()).toEndWith(`${CSI}?1000l${CSI}?1006l${CSI}?1049l`);
+  });
+
   it("keeps a multi-chunk bracketed paste in the editor without submitting", async () => {
     const { stdin, stdout } = makeStreams();
     const app = new TuiApp({ stdin, stdout, useColor: false, status: STATUS });

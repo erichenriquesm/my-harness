@@ -17,8 +17,8 @@ import {
 export function parseEscapeSequence(chunk: string, startIndex: number): ParsedEscapeSequence {
   return recognizeBracketedPaste(chunk, startIndex)
     ?? recognizeEnterKey(chunk, startIndex)
-    ?? recognizeUnframedPaste(chunk, startIndex)
     ?? recognizeMouseWheel(chunk, startIndex)
+    ?? recognizeUnframedPaste(chunk, startIndex)
     ?? recognizeCsiKey(chunk, startIndex)
     ?? recognizeSs3Key(chunk, startIndex)
     ?? ignoreUnknownEscape(chunk, startIndex);
@@ -55,14 +55,14 @@ function isAltEnter(chunk: string, index: number): boolean {
 
 function recognizeUnframedPaste(chunk: string, index: number): ParsedEscapeSequence | undefined {
   const remainder = chunk.slice(index);
-  if (!containsNewline(chunk) && !containsNewline(remainder)) return undefined;
+  if (!containsNewline(chunk) || ANSI_SGR_MOUSE_EVENT.test(chunk)) return undefined;
   const pasted = normalizeNewlines(chunk.length > 2 ? chunk : remainder);
   return { tokens: pasted.length > 0 ? [{ type: "text", text: pasted }] : [], nextIndex: chunk.length };
 }
 
 function recognizeMouseWheel(chunk: string, index: number): ParsedEscapeSequence | undefined {
   const match = ANSI_SGR_MOUSE_EVENT.exec(chunk.slice(index));
-  if (!match) return undefined;
+  if (match?.index !== 0) return undefined;
   const button = Number(match[1]);
   const tokens: KeyToken[] = button === 64 ? [{ type: "scrollUp" }] : button === 65 ? [{ type: "scrollDown" }] : [];
   return result(tokens, index, match[0].length);
